@@ -27,6 +27,7 @@ import {
   createVaultService,
 } from './core/vault-service.js';
 import {
+  forgetBlocked,
   loadKnownBlocked,
   rememberBlocked,
 } from './core/state.js';
@@ -62,12 +63,12 @@ import {
   createAiView,
 } from './ui/ai-view.js';
 import {
+  createCleanupView,
+} from './ui/cleanup-view.js';
+import {
   ANALYSIS_PROMPT,
   ANALYSIS_SPEC_VERSION,
 } from './generated/skill-assets.js';
-import {
-  h,
-} from './ui/dom.js';
 
 const BOOT_FLAG = '__bbBlacklistBootedV1__';
 const ROOT_ID = 'bb-blacklist-root';
@@ -137,15 +138,6 @@ function createRootHost() {
   return { host, shadowRoot };
 }
 
-function createPlaceholder(title, description) {
-  return h(
-    'div',
-    { class: 'bb-stack' },
-    h('h3', { class: 'bb-section-title' }, title),
-    h('div', { class: 'bb-banner' }, description),
-  );
-}
-
 function mountMainPage(kind) {
   if (document.getElementById(ROOT_ID)) return;
   const { shadowRoot } = createRootHost();
@@ -182,12 +174,6 @@ function mountMainPage(kind) {
     toast,
   });
   shell.panes.settings.appendChild(settingsView.element);
-  shell.panes.cleanup.appendChild(
-    createPlaceholder(
-      '整理黑名单',
-      '已注销账号扫描与清理模块将在后续功能迭代启用。',
-    ),
-  );
 
   let scanner = null;
   const getPageSamples = () => collectPageVideos(document);
@@ -219,6 +205,19 @@ function mountMainPage(kind) {
   });
   shell.panes.ai.appendChild(aiView.element);
   shell.panes.keywords.appendChild(keywordsView.element);
+  const cleanupView = createCleanupView({
+    storage,
+    service: secureService,
+    modals,
+    toast,
+    onUnblocked(uid) {
+      forgetBlocked(storage, uid);
+      knownBlocked.delete(String(uid));
+      scanner?.markUnblocked(uid);
+      aiView?.refreshResults();
+    },
+  });
+  shell.panes.cleanup.appendChild(cleanupView.element);
 
   if (kind === 'home' || kind === 'search') {
     scanner = createCardScanner({
@@ -248,6 +247,7 @@ function mountMainPage(kind) {
     if (tabId === 'settings') void settingsView.refreshVaultStatus();
     else if (tabId === 'ai') aiView.refresh();
     else if (tabId === 'keywords') keywordsView.refresh();
+    else if (tabId === 'cleanup') cleanupView.refresh();
   });
 
   window.addEventListener('pagehide', () => {
