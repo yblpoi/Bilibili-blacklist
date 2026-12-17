@@ -45,8 +45,15 @@ result back via postMessage
   - `user.card`：`GET /x/web-interface/card?mid=&photo=false`
 - 请求前随机等待发生在锁内，因此跨标签页、跨子域连续请求也至少间隔 500ms 且单请求在途。
 - `navigator.locks` 不可用时退化为同一执行器内的 Promise 串行队列；并显示能力提示。
-- 随机等待使用 `crypto.getRandomValues` 生成均匀整数，范围 500–4000ms（含端点）。
+- 随机等待使用 `crypto.getRandomValues` 生成均匀整数，范围为 `bb:v2:request-prefs` 中配置的 `[minMs, maxMs]`（默认 500–4000ms，含端点）；每次实际请求前都由可信执行器重新读取，保存后立即对后续请求生效，跨标签页/隐藏桥共享；硬下限 500ms，配置上限 3,600,000ms。两端相同即为固定等待。
 - 连续任务可以停止；停止信号只在当前请求完成后生效，不会撤销已发出的请求。
+
+### 等待时间设置
+
+- “设置”页（原“模型设置”页签）提供“等待时间”卡片：最短等待、最长等待两个整数毫秒输入框与“保存等待时间”按钮。
+- 前端通过 `validateRequestDelay` 校验：整数、`minMs >= 500`、`maxMs >= minMs`、两项均不超过 3,600,000ms；校验失败不写入存储并保留原有效值。`saveRequestPrefs` 只写入校验通过的值到 `bb:v2:request-prefs`。
+- 执行器通过 `createBiliExecutor({ getDelayRange: () => loadRequestPrefs(storage) })` 在每次加锁后的请求前读取最新区间并调用 `randomApiDelayMs(random, range)`；即使读到损坏/缺失的偏好，也由 `normalizeRequestDelay` 将下限夹到 500ms 且不会出现反向区间。
+- 该等待仅适用于脚本发起的 B 站 API 请求；LLM 请求的网络超时不受此设置影响。全局限速锁与“一次只允许一个 B 站请求在途”的约束不随设置改变。
 
 ## 3. API Key 加密与多来源条目
 
@@ -160,6 +167,7 @@ src/
     cleanup.js             注销判定、扫描/清理状态转换
     batch-job.js           批量拉黑任务状态机与断点恢复
     ui-prefs.js            主题与悬浮按钮位置偏好
+    request-prefs.js       每次 B 站请求的等待时间区间、校验与 500ms 下限
   ui/
     styles.js              Shadow DOM 样式
     dom.js / modal.js / toast.js / shell.js  通用 DOM、确认窗、Toast、面板框架
@@ -180,6 +188,7 @@ src/
 - 本地存储（同一脚本的 GM 存储跨子域共享）：
   - `bb:v2:llm-config`：来源条目（协议/Base URL/模型/加密 Key 密文）、当前来源 ID、全局思考强度；
   - `bb:v2:ui-prefs`：主题偏好（system/light/dark）与悬浮按钮吸附边/垂直位置；
+  - `bb:v2:request-prefs`：B 站请求等待时间区间 `{version:1,minMs,maxMs,updatedAt}`（默认 500–4000ms，minMs 硬下限 500ms）；
   - `bb:v1:keywords`、`bb:v1:last-analysis`、`bb:v1:known-blocked`、批量/清理任务断点等既有键。
   - 所有条目带版本号；旧版 `bb:v1:settings` / `bb:v1:vault` 只用于一次性迁移，不再由新界面写入。
 - 不保存 LLM 返回的推理过程；仅保存结构化分析结果、输入指纹、模型与时间。

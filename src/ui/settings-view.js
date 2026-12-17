@@ -1,4 +1,6 @@
 import {
+  API_DELAY_LIMIT_MS,
+  API_DELAY_MIN_MS,
   EFFORT_LEVELS,
   LLM_TEST_TIMEOUT_MS,
   MAX_SOURCE_NAME_LENGTH,
@@ -13,6 +15,11 @@ import {
   endpointPreview,
   validateBaseUrl,
 } from '../core/settings.js';
+import {
+  describeDelayRange,
+  loadRequestPrefs,
+  saveRequestPrefs,
+} from '../core/request-prefs.js';
 import {
   button,
   errorText,
@@ -51,7 +58,7 @@ function sourceHost(source) {
  * thinking off and the protocol's minimum output-token budget.
  */
 export function createSettingsView(options) {
-  const { service, modals, toast, themeController } = options;
+  const { storage, service, modals, toast, themeController } = options;
   let state = { version: 2, activeId: null, effort: 'off', sources: [] };
   let editingId = null;
   let editingNew = false;
@@ -72,6 +79,29 @@ export function createSettingsView(options) {
     themeSelect.appendChild(h('option', { value: item.value, text: item.label }));
   }
   const themeHintEl = h('p', { class: 'bb-hint', id: 'bb-theme-hint' });
+
+  const delayMinInput = h('input', {
+    class: 'bb-input',
+    id: 'bb-setting-delay-min',
+    type: 'number',
+    min: String(API_DELAY_MIN_MS),
+    max: String(API_DELAY_LIMIT_MS),
+    step: '50',
+    inputmode: 'numeric',
+    autocomplete: 'off',
+  });
+  const delayMaxInput = h('input', {
+    class: 'bb-input',
+    id: 'bb-setting-delay-max',
+    type: 'number',
+    min: String(API_DELAY_MIN_MS),
+    max: String(API_DELAY_LIMIT_MS),
+    step: '50',
+    inputmode: 'numeric',
+    autocomplete: 'off',
+  });
+  const saveDelayBtn = button('保存等待时间', { kind: 'primary' });
+  const delayMessageEl = h('p', { class: 'bb-hint', role: 'status' });
 
   const sourceListEl = h('div', { class: 'bb-source-list' });
   const sourceSummaryEl = h('p', { class: 'bb-hint', role: 'status' });
@@ -163,6 +193,21 @@ export function createSettingsView(options) {
       h('h3', { class: 'bb-section-title' }, '外观'),
       field('bb-setting-theme', '主题', themeSelect, '支持浅色、深色，或跟随系统外观自动切换。'),
       themeHintEl,
+    ),
+    h(
+      'div',
+      { class: 'bb-card' },
+      h('h3', { class: 'bb-section-title' }, '等待时间'),
+      h('p', { class: 'bb-hint' },
+        '每次脚本向 B 站发送 API 请求前，都会按这里的最短–最长区间随机等待。默认 500–4000ms；最短不得低于 500ms；两端填相同值即固定等待。保存后对后续请求立即生效，并与其他标签页共用。',
+      ),
+      h(
+        'div',
+        { class: 'bb-actions-grid', style: { marginTop: '10px' } },
+        field('bb-setting-delay-min', '最短等待（毫秒）', delayMinInput, null),
+        field('bb-setting-delay-max', '最长等待（毫秒）', delayMaxInput, null),
+      ),
+      h('div', { class: 'bb-toolbar' }, saveDelayBtn, delayMessageEl),
     ),
     h(
       'div',
@@ -259,6 +304,44 @@ export function createSettingsView(options) {
     themeHintEl.textContent = pref === 'system'
       ? `当前：跟随系统（当前系统为${resolved === 'dark' ? '深色' : '浅色'}）。`
       : `当前：${prefLabel}模式。`;
+  }
+
+  function setDelayMessage(message, kind = 'hint') {
+    delayMessageEl.textContent = message || '';
+    delayMessageEl.className =
+      kind === 'error' ? 'bb-error-text' : kind === 'success' ? 'bb-success-text' : 'bb-hint';
+  }
+
+  function refreshDelaySettings() {
+    const range = loadRequestPrefs(storage);
+    delayMinInput.value = String(range.minMs);
+    delayMaxInput.value = String(range.maxMs);
+    const mode = range.minMs === range.maxMs ? '固定等待' : '区间随机等待';
+    setDelayMessage(`当前：${describeDelayRange(range)}（${mode}）。`);
+  }
+
+  function saveDelaySettings() {
+    const rawMin = delayMinInput.value.trim();
+    const rawMax = delayMaxInput.value.trim();
+    if (rawMin === '' || rawMax === '') {
+      setDelayMessage('请填写最短等待时间和最长等待时间（单位：毫秒）。', 'error');
+      return;
+    }
+    const result = saveRequestPrefs(storage, {
+      minMs: Number(rawMin),
+      maxMs: Number(rawMax),
+    });
+    if (!result.ok) {
+      setDelayMessage(result.errors.join('；'), 'error');
+      return;
+    }
+    delayMinInput.value = String(result.value.minMs);
+    delayMaxInput.value = String(result.value.maxMs);
+    setDelayMessage(
+      `等待时间已保存：${describeDelayRange(result.value)}（后续 B 站请求立即生效）。`,
+      'success',
+    );
+    toast.show('等待时间已保存', { type: 'success' });
   }
 
   function updateEndpointPreview() {
@@ -512,6 +595,7 @@ export function createSettingsView(options) {
   async function refresh() {
     themeSelect.value = themeController?.preference || themeSelect.value || 'system';
     updateThemeHint();
+    refreshDelaySettings();
     const serial = ++refreshSerial;
     try {
       const next = await service.call('llm.state');
@@ -524,7 +608,7 @@ export function createSettingsView(options) {
       };
     } catch (error) {
       if (serial !== refreshSerial) return;
-      sourceSummaryEl.textContent = `无法加载模型设置：${errorText(error)}`;
+      sourceSummaryEl.textContent = `无法加载设置：${errorText(error)}`;
       sourceSummaryEl.className = 'bb-error-text';
       return;
     }
@@ -723,6 +807,13 @@ export function createSettingsView(options) {
     themeController?.setTheme(themeSelect.value);
     updateThemeHint();
   });
+  saveDelayBtn.addEventListener('click', saveDelaySettings);
+  delayMinInput.addEventListener('input', () => {
+    setDelayMessage('等待时间有未保存修改；请点击“保存等待时间”。');
+  });
+  delayMaxInput.addEventListener('input', () => {
+    setDelayMessage('等待时间有未保存修改；请点击“保存等待时间”。');
+  });
   newSourceBtn.addEventListener('click', () => {
     if (busy) return;
     if (dirty) {
@@ -767,6 +858,7 @@ export function createSettingsView(options) {
 
   themeSelect.value = themeController?.preference || 'system';
   updateThemeHint();
+  refreshDelaySettings();
   renderEffort();
   updateKeyStatus();
   updateEndpointPreview();

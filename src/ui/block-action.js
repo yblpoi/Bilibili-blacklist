@@ -56,7 +56,7 @@ export function openSingleBlockDialog(options) {
       ? h('div', { class: 'bb-banner bb-banner--warn' }, '本地记录显示你之前已拉黑该 UP 主；如果已在 B 站解除拉黑，可以再次拉黑。')
       : null,
     h('p', { class: 'bb-hint' },
-      '确认后，脚本会先随机等待 0.5–4 秒，再串行发送拉黑请求；期间不能关闭此对话框。拉黑后的内容展示与互动限制遵循 B 站黑名单规则，可在 B 站手动解除。',
+      '确认后，脚本会在 B 站请求前按“设置 → 等待时间”里配置的区间串行等待（最短不低于 0.5 秒），再发送拉黑请求；期间不能关闭此对话框。拉黑后的内容展示与互动限制遵循 B 站黑名单规则，可在 B 站手动解除。',
     ),
     progressEl,
     errorEl,
@@ -122,4 +122,3 @@ export function openSingleBlockDialog(options) {
 
   return modal;
 }
-

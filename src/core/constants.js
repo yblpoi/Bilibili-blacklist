@@ -1,5 +1,5 @@
 export const APP_NAME = 'Bilibili 黑名单工具';
-export const APP_VERSION = '1.1.2';
+export const APP_VERSION = '1.2.0';
 export const ANALYSIS_SPEC_VERSION = '1.0.0';
 
 export const STORAGE_KEYS = Object.freeze({
@@ -8,6 +8,7 @@ export const STORAGE_KEYS = Object.freeze({
   VAULT: 'bb:v1:vault',
   LLM_CONFIG: 'bb:v2:llm-config',
   UI_PREFS: 'bb:v2:ui-prefs',
+  REQUEST_PREFS: 'bb:v2:request-prefs',
   KEYWORDS: 'bb:v1:keywords',
   LAST_ANALYSIS: 'bb:v1:last-analysis',
   KNOWN_BLOCKED: 'bb:v1:known-blocked',
@@ -58,6 +59,7 @@ export const LLM_TEST_TIMEOUT_MS = 60_000;
 
 export const API_DELAY_MIN_MS = 500;
 export const API_DELAY_MAX_MS = 4000;
+export const API_DELAY_LIMIT_MS = 3_600_000;
 export const MAX_PAGE_SAMPLES = 40;
 export const MAX_MANUAL_SAMPLES = 20;
 export const MAX_SAMPLE_TITLE_LENGTH = 180;

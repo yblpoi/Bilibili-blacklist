@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bilibili 黑名单工具
 // @namespace    https://bb-blacklist.local/
-// @version      1.1.2
+// @version      1.2.0
 // @description  首页/搜索页确认拉黑 UP 主、AI 类别分析与可复现 Skill、清理已注销黑名单账号
 // @author       Bilibili Blacklist contributors
 // @license      MIT
@@ -434,6 +434,7 @@ details > summary { list-style-position: inside; }
     VAULT: "bb:v1:vault",
     LLM_CONFIG: "bb:v2:llm-config",
     UI_PREFS: "bb:v2:ui-prefs",
+    REQUEST_PREFS: "bb:v2:request-prefs",
     KEYWORDS: "bb:v1:keywords",
     LAST_ANALYSIS: "bb:v1:last-analysis",
     KNOWN_BLOCKED: "bb:v1:known-blocked",
@@ -479,6 +480,7 @@ details > summary { list-style-position: inside; }
   var LLM_TEST_TIMEOUT_MS = 6e4;
   var API_DELAY_MIN_MS = 500;
   var API_DELAY_MAX_MS = 4e3;
+  var API_DELAY_LIMIT_MS = 36e5;
   var MAX_PAGE_SAMPLES = 40;
   var MAX_MANUAL_SAMPLES = 20;
   var MAX_SAMPLE_TITLE_LENGTH = 180;
@@ -720,7 +722,7 @@ details > summary { list-style-position: inside; }
     async function readApiKey() {
       const record = storage.get(storageKey, null);
       if (!record) {
-        throw new VaultError("NO_API_KEY", "尚未保存 API Key，请先在“模型设置”中配置。");
+        throw new VaultError("NO_API_KEY", "尚未保存 API Key，请先在“设置”中配置。");
       }
       return useRecordSecret(record, async (plaintext) => plaintext);
     }
@@ -738,7 +740,7 @@ details > summary { list-style-position: inside; }
       }
       const record = storage.get(storageKey, null);
       if (!record) {
-        throw new VaultError("NO_API_KEY", "尚未保存 API Key，请先在“模型设置”中配置。");
+        throw new VaultError("NO_API_KEY", "尚未保存 API Key，请先在“设置”中配置。");
       }
       return useRecordSecret(record, callback);
     }
@@ -831,6 +833,67 @@ details > summary { list-style-position: inside; }
         await run("readwrite", (store) => store.delete(keyId));
       }
     };
+  }
+
+  // src/core/request-prefs.js
+  var DEFAULT_REQUEST_DELAY = Object.freeze({
+    minMs: API_DELAY_MIN_MS,
+    maxMs: API_DELAY_MAX_MS
+  });
+  function validateRequestDelay(input) {
+    const source = input && typeof input === "object" ? input : {};
+    const minMs = Number(source.minMs);
+    const maxMs = Number(source.maxMs);
+    const errors = [];
+    if (!Number.isFinite(minMs) || !Number.isInteger(minMs)) {
+      errors.push("最短等待时间必须是整数毫秒数。");
+    } else if (minMs < API_DELAY_MIN_MS) {
+      errors.push(`最短等待时间不得低于 ${API_DELAY_MIN_MS}ms。`);
+    } else if (minMs > API_DELAY_LIMIT_MS) {
+      errors.push(`等待时间不得超过 ${API_DELAY_LIMIT_MS}ms。`);
+    }
+    if (!Number.isFinite(maxMs) || !Number.isInteger(maxMs)) {
+      errors.push("最长等待时间必须是整数毫秒数。");
+    } else if (maxMs < API_DELAY_MIN_MS) {
+      errors.push(`最长等待时间不得低于 ${API_DELAY_MIN_MS}ms。`);
+    } else if (maxMs > API_DELAY_LIMIT_MS) {
+      errors.push(`等待时间不得超过 ${API_DELAY_LIMIT_MS}ms。`);
+    }
+    if (errors.length === 0 && maxMs < minMs) {
+      errors.push("最长等待时间不能小于最短等待时间。");
+    }
+    if (errors.length > 0) return { ok: false, errors, value: null };
+    return { ok: true, errors: [], value: { minMs, maxMs } };
+  }
+  function normalizeRequestDelay(input) {
+    const checked = validateRequestDelay(input);
+    if (checked.ok) return checked.value;
+    const source = input && typeof input === "object" ? input : {};
+    const minCandidate = Number(source.minMs);
+    const maxCandidate = Number(source.maxMs);
+    const minMs = Number.isFinite(minCandidate) ? Math.min(Math.max(Math.round(minCandidate), API_DELAY_MIN_MS), API_DELAY_LIMIT_MS) : API_DELAY_MIN_MS;
+    const fallbackMax = Number.isFinite(maxCandidate) ? Math.min(Math.max(Math.round(maxCandidate), API_DELAY_MIN_MS), API_DELAY_LIMIT_MS) : API_DELAY_MAX_MS;
+    return { minMs, maxMs: Math.max(minMs, fallbackMax) };
+  }
+  function loadRequestPrefs(storage) {
+    const raw = storage.get(STORAGE_KEYS.REQUEST_PREFS, null);
+    if (!raw || typeof raw !== "object") return { ...DEFAULT_REQUEST_DELAY };
+    return normalizeRequestDelay(raw);
+  }
+  function saveRequestPrefs(storage, input) {
+    const checked = validateRequestDelay(input);
+    if (!checked.ok) return checked;
+    storage.set(STORAGE_KEYS.REQUEST_PREFS, {
+      version: 1,
+      minMs: checked.value.minMs,
+      maxMs: checked.value.maxMs,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    return { ok: true, errors: [], value: checked.value };
+  }
+  function describeDelayRange(range) {
+    const { minMs, maxMs } = normalizeRequestDelay(range);
+    return minMs === maxMs ? `${minMs}ms` : `${minMs}–${maxMs}ms`;
   }
 
   // src/core/bilibili.js
@@ -993,10 +1056,11 @@ details > summary { list-style-position: inside; }
     cryptoImpl.getRandomValues(value);
     return value[0] / 4294967296;
   }
-  function randomApiDelayMs(random = secureRandomUnit) {
+  function randomApiDelayMs(random = secureRandomUnit, range = null) {
+    const { minMs, maxMs } = normalizeRequestDelay(range);
     const raw = Number(random());
     const unit = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 1 - Number.EPSILON) : 0;
-    return API_DELAY_MIN_MS + Math.floor(unit * (API_DELAY_MAX_MS - API_DELAY_MIN_MS + 1));
+    return minMs + Math.floor(unit * (maxMs - minMs + 1));
   }
   function createExclusiveRunner(options = {}) {
     const locks = options.locks ?? globalThis.navigator?.locks;
@@ -1025,6 +1089,7 @@ details > summary { list-style-position: inside; }
     const random = options.random ?? secureRandomUnit;
     const timeoutMs = options.timeoutMs ?? BILIBILI_TIMEOUT_MS;
     const onWaitHook = options.onWait ?? null;
+    const getDelayRange = options.getDelayRange ?? (() => null);
     async function request(kind, params = {}, hooks = {}) {
       return runExclusive(async () => {
         if (kind === "relation.modify") {
@@ -1036,7 +1101,12 @@ details > summary { list-style-position: inside; }
             );
           }
         }
-        const waitMs = randomApiDelayMs(random);
+        let waitMs;
+        try {
+          waitMs = randomApiDelayMs(random, getDelayRange());
+        } catch {
+          waitMs = randomApiDelayMs(random);
+        }
         (hooks.onWait ?? onWaitHook)?.(waitMs);
         await sleepFn(waitMs);
         let built;
@@ -2437,7 +2507,7 @@ details > summary { list-style-position: inside; }
       if (!source) {
         throw new LLMServiceError(
           "INVALID_SETTINGS",
-          "尚未配置 LLM 来源。请先在“模型设置”中添加来源并设为当前使用。"
+          "尚未配置 LLM 来源。请先在“设置”中添加来源并设为当前使用。"
         );
       }
       const checked = validateSourceDraft(source);
@@ -3284,7 +3354,7 @@ details > summary { list-style-position: inside; }
     { id: "ai", label: "AI 分析" },
     { id: "keywords", label: "关键词" },
     { id: "cleanup", label: "整理黑名单" },
-    { id: "settings", label: "模型设置" }
+    { id: "settings", label: "设置" }
   ]);
   function createAppShell(shadowRoot, options = {}) {
     const doc = options.doc ?? shadowRoot.ownerDocument ?? document;
@@ -3491,7 +3561,7 @@ details > summary { list-style-position: inside; }
     }
   }
   function createSettingsView(options) {
-    const { service, modals, toast, themeController } = options;
+    const { storage, service, modals, toast, themeController } = options;
     let state = { version: 2, activeId: null, effort: "off", sources: [] };
     let editingId = null;
     let editingNew = false;
@@ -3511,6 +3581,28 @@ details > summary { list-style-position: inside; }
       themeSelect.appendChild(h("option", { value: item.value, text: item.label }));
     }
     const themeHintEl = h("p", { class: "bb-hint", id: "bb-theme-hint" });
+    const delayMinInput = h("input", {
+      class: "bb-input",
+      id: "bb-setting-delay-min",
+      type: "number",
+      min: String(API_DELAY_MIN_MS),
+      max: String(API_DELAY_LIMIT_MS),
+      step: "50",
+      inputmode: "numeric",
+      autocomplete: "off"
+    });
+    const delayMaxInput = h("input", {
+      class: "bb-input",
+      id: "bb-setting-delay-max",
+      type: "number",
+      min: String(API_DELAY_MIN_MS),
+      max: String(API_DELAY_LIMIT_MS),
+      step: "50",
+      inputmode: "numeric",
+      autocomplete: "off"
+    });
+    const saveDelayBtn = button("保存等待时间", { kind: "primary" });
+    const delayMessageEl = h("p", { class: "bb-hint", role: "status" });
     const sourceListEl = h("div", { class: "bb-source-list" });
     const sourceSummaryEl = h("p", { class: "bb-hint", role: "status" });
     const newSourceBtn = button("＋ 新增来源", { kind: "ghost", className: "bb-btn--small" });
@@ -3598,6 +3690,23 @@ details > summary { list-style-position: inside; }
         h("h3", { class: "bb-section-title" }, "外观"),
         field("bb-setting-theme", "主题", themeSelect, "支持浅色、深色，或跟随系统外观自动切换。"),
         themeHintEl
+      ),
+      h(
+        "div",
+        { class: "bb-card" },
+        h("h3", { class: "bb-section-title" }, "等待时间"),
+        h(
+          "p",
+          { class: "bb-hint" },
+          "每次脚本向 B 站发送 API 请求前，都会按这里的最短–最长区间随机等待。默认 500–4000ms；最短不得低于 500ms；两端填相同值即固定等待。保存后对后续请求立即生效，并与其他标签页共用。"
+        ),
+        h(
+          "div",
+          { class: "bb-actions-grid", style: { marginTop: "10px" } },
+          field("bb-setting-delay-min", "最短等待（毫秒）", delayMinInput, null),
+          field("bb-setting-delay-max", "最长等待（毫秒）", delayMaxInput, null)
+        ),
+        h("div", { class: "bb-toolbar" }, saveDelayBtn, delayMessageEl)
       ),
       h(
         "div",
@@ -3696,6 +3805,40 @@ details > summary { list-style-position: inside; }
       const resolved = themeController?.resolved || (pref === "dark" ? "dark" : "light");
       const prefLabel = THEME_OPTIONS.find((item) => item.value === pref)?.label || pref;
       themeHintEl.textContent = pref === "system" ? `当前：跟随系统（当前系统为${resolved === "dark" ? "深色" : "浅色"}）。` : `当前：${prefLabel}模式。`;
+    }
+    function setDelayMessage(message, kind = "hint") {
+      delayMessageEl.textContent = message || "";
+      delayMessageEl.className = kind === "error" ? "bb-error-text" : kind === "success" ? "bb-success-text" : "bb-hint";
+    }
+    function refreshDelaySettings() {
+      const range = loadRequestPrefs(storage);
+      delayMinInput.value = String(range.minMs);
+      delayMaxInput.value = String(range.maxMs);
+      const mode = range.minMs === range.maxMs ? "固定等待" : "区间随机等待";
+      setDelayMessage(`当前：${describeDelayRange(range)}（${mode}）。`);
+    }
+    function saveDelaySettings() {
+      const rawMin = delayMinInput.value.trim();
+      const rawMax = delayMaxInput.value.trim();
+      if (rawMin === "" || rawMax === "") {
+        setDelayMessage("请填写最短等待时间和最长等待时间（单位：毫秒）。", "error");
+        return;
+      }
+      const result = saveRequestPrefs(storage, {
+        minMs: Number(rawMin),
+        maxMs: Number(rawMax)
+      });
+      if (!result.ok) {
+        setDelayMessage(result.errors.join("；"), "error");
+        return;
+      }
+      delayMinInput.value = String(result.value.minMs);
+      delayMaxInput.value = String(result.value.maxMs);
+      setDelayMessage(
+        `等待时间已保存：${describeDelayRange(result.value)}（后续 B 站请求立即生效）。`,
+        "success"
+      );
+      toast.show("等待时间已保存", { type: "success" });
     }
     function updateEndpointPreview() {
       const baseCheck = validateBaseUrl(baseUrlInput.value);
@@ -3923,6 +4066,7 @@ details > summary { list-style-position: inside; }
     async function refresh() {
       themeSelect.value = themeController?.preference || themeSelect.value || "system";
       updateThemeHint();
+      refreshDelaySettings();
       const serial = ++refreshSerial;
       try {
         const next = await service.call("llm.state");
@@ -3935,7 +4079,7 @@ details > summary { list-style-position: inside; }
         };
       } catch (error) {
         if (serial !== refreshSerial) return;
-        sourceSummaryEl.textContent = `无法加载模型设置：${errorText(error)}`;
+        sourceSummaryEl.textContent = `无法加载设置：${errorText(error)}`;
         sourceSummaryEl.className = "bb-error-text";
         return;
       }
@@ -4125,6 +4269,13 @@ details > summary { list-style-position: inside; }
       themeController?.setTheme(themeSelect.value);
       updateThemeHint();
     });
+    saveDelayBtn.addEventListener("click", saveDelaySettings);
+    delayMinInput.addEventListener("input", () => {
+      setDelayMessage("等待时间有未保存修改；请点击“保存等待时间”。");
+    });
+    delayMaxInput.addEventListener("input", () => {
+      setDelayMessage("等待时间有未保存修改；请点击“保存等待时间”。");
+    });
     newSourceBtn.addEventListener("click", () => {
       if (busy) return;
       if (dirty) {
@@ -4167,6 +4318,7 @@ details > summary { list-style-position: inside; }
     makeActiveInput.addEventListener("change", markDirty);
     themeSelect.value = themeController?.preference || "system";
     updateThemeHint();
+    refreshDelaySettings();
     renderEffort();
     updateKeyStatus();
     updateEndpointPreview();
@@ -4223,7 +4375,7 @@ details > summary { list-style-position: inside; }
       h(
         "p",
         { class: "bb-hint" },
-        "确认后，脚本会先随机等待 0.5–4 秒，再串行发送拉黑请求；期间不能关闭此对话框。拉黑后的内容展示与互动限制遵循 B 站黑名单规则，可在 B 站手动解除。"
+        "确认后，脚本会在 B 站请求前按“设置 → 等待时间”里配置的区间串行等待（最短不低于 0.5 秒），再发送拉黑请求；期间不能关闭此对话框。拉黑后的内容展示与互动限制遵循 B 站黑名单规则，可在 B 站手动解除。"
       ),
       progressEl,
       errorEl
@@ -4804,7 +4956,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
     let detail = stageText;
     if (!detail) {
       if (runningItem) detail = `正在处理「${runningItem.name}」（UID ${runningItem.uid}）…`;
-      else if (summary.pending > 0) detail = `还有 ${summary.pending} 位等待处理；每个请求前会随机等待 0.5–4 秒。`;
+      else if (summary.pending > 0) detail = `还有 ${summary.pending} 位等待处理；每个请求前会按设置的等待时间等待。`;
       else detail = "正在整理结果…";
     }
     return {
@@ -4860,7 +5012,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
       h(
         "div",
         { class: "bb-banner bb-banner--warn", style: { marginTop: "10px" } },
-        "只需现在确认一次；之后不会为每个人再弹窗。每个请求前会随机等待 0.5–4 秒，任意时刻最多 1 个请求。执行中可停止，停止会在当前请求完成后生效。"
+        "只需现在确认一次；之后不会为每个人再弹窗。每个请求前会按“设置 → 等待时间”中配置的区间随机等待（最低 0.5 秒），任意时刻最多 1 个请求。执行中可停止，停止会在当前请求完成后生效。"
       ),
       progressBox
     );
@@ -5040,7 +5192,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
   }
   function failureHint(error) {
     const message = errorText(error);
-    if (/INVALID_SETTINGS|模型设置/.test(message)) return message;
+    if (/INVALID_SETTINGS|设置/.test(message)) return message;
     return message;
   }
   function createAiView(options) {
@@ -5121,7 +5273,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
     refreshSamplesBtn.hidden = !sampleEnabled;
     const startBtn = button("开始 AI 分析", { kind: "primary" });
     startBtn.disabled = !sampleEnabled;
-    const settingsLink = button("去模型设置", { kind: "ghost", className: "bb-btn--small" });
+    const settingsLink = button("去设置", { kind: "ghost", className: "bb-btn--small" });
     const analysisErrorEl = h("p", { class: "bb-error-text", role: "alert", hidden: true });
     const root = h(
       "div",
@@ -5782,20 +5934,20 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
       } catch (error) {
         analysisFlowActive = false;
         renderSamples();
-        showError(`无法读取模型设置：${errorText(error)}`);
+        showError(`无法读取设置：${errorText(error)}`);
         return;
       }
       const activeSource = (llmState?.sources || []).find((source) => source.id === llmState.activeId) || (llmState?.sources || [])[0] || null;
       if (!activeSource) {
         analysisFlowActive = false;
         renderSamples();
-        showError("尚未配置 LLM 来源，请先到“模型设置”添加来源并设为当前使用。");
+        showError("尚未配置 LLM 来源，请先到“设置”添加来源并设为当前使用。");
         return;
       }
       if (!activeSource.hasKey) {
         analysisFlowActive = false;
         renderSamples();
-        showError("当前 LLM 来源缺少 API Key，请到“模型设置”重新保存该来源。");
+        showError("当前 LLM 来源缺少 API Key，请到“设置”重新保存该来源。");
         return;
       }
       const settings = {
@@ -5812,7 +5964,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
       } catch {
         analysisFlowActive = false;
         renderSamples();
-        showError("模型设置中的请求地址无效，请到“模型设置”重新保存来源。");
+        showError("设置中的请求地址无效，请到“设置”重新保存来源。");
         return;
       }
       openAnalysisConfirm({
@@ -6230,7 +6382,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
     let detail = stageText;
     if (!detail) {
       if (runningItem) detail = `正在处理 UID ${runningItem.uid}…`;
-      else if (summary.pending > 0) detail = `还有 ${summary.pending} 位等待清理；每个请求前会随机等待 0.5–4 秒。`;
+      else if (summary.pending > 0) detail = `还有 ${summary.pending} 位等待清理；每个请求前会按设置的等待时间等待。`;
       else detail = "正在整理结果…";
     }
     return {
@@ -6286,7 +6438,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
       h(
         "div",
         { class: "bb-banner bb-banner--warn", style: { marginTop: "10px" } },
-        "确认后才会发送取消拉黑请求；只需现在确认一次，不会逐个弹窗。每个请求前随机等待 0.5–4 秒，任意时刻最多 1 个请求。清理在 B 站侧不可恢复；执行中可停止，停止在当前请求完成后生效。"
+        "确认后才会发送取消拉黑请求；只需现在确认一次，不会逐个弹窗。每个请求前会按“设置 → 等待时间”中配置的区间随机等待（最低 0.5 秒），任意时刻最多 1 个请求。清理在 B 站侧不可恢复；执行中可停止，停止在当前请求完成后生效。"
       ),
       progressBox
     );
@@ -6508,7 +6660,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
         h(
           "div",
           { class: "bb-banner", style: { marginTop: "10px" } },
-          "扫描和清理都会进入同一个全局限速队列：每次 B 站请求前随机等待 0.5–4 秒，任意时刻最多 1 个请求。扫描可随时停止并续跑。"
+          "扫描和清理都会进入同一个全局限速队列：每次 B 站请求前按“设置 → 等待时间”中配置的区间随机等待（最短不低于 500ms），任意时刻最多 1 个请求。扫描可随时停止并续跑。"
         ),
         h("div", { class: "bb-toolbar", style: { marginTop: "10px" } }, scanBtn, stopScanBtn, resetScanBtn),
         scanStatusEl,
@@ -7242,7 +7394,9 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
     const storage = createGMStorage();
     const keyStore = createIdbKeyStore();
     const vault = createVault({ storage, keyStore });
-    const executor = createBiliExecutor();
+    const executor = createBiliExecutor({
+      getDelayRange: () => loadRequestPrefs(storage)
+    });
     const llmService = createLlmService({
       storage,
       vault,
@@ -7295,7 +7449,9 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
     if (kind === "home") {
       const keyStore = createIdbKeyStore();
       const vault = createVault({ storage, keyStore });
-      const executor = createBiliExecutor();
+      const executor = createBiliExecutor({
+        getDelayRange: () => loadRequestPrefs(storage)
+      });
       const llmService = createLlmService({
         storage,
         vault,

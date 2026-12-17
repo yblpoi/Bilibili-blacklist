@@ -1,9 +1,8 @@
 import {
-  API_DELAY_MAX_MS,
-  API_DELAY_MIN_MS,
   BILIBILI_LOCK_NAME,
   BILIBILI_TIMEOUT_MS,
 } from './constants.js';
+import { normalizeRequestDelay } from './request-prefs.js';
 import {
   BiliApiError,
   buildBiliRequest,
@@ -33,13 +32,15 @@ export function secureRandomUnit(cryptoImpl = globalThis.crypto) {
 }
 
 /**
- * Uniform integer delay in [500, 4000] ms. Tests inject a deterministic
- * random function returning values in [0, 1).
+ * Uniform integer delay in the configured [minMs, maxMs] range. The default is
+ * 500–4000ms; the minimum is always floored at 500ms. Tests inject a
+ * deterministic random function returning values in [0, 1).
  */
-export function randomApiDelayMs(random = secureRandomUnit) {
+export function randomApiDelayMs(random = secureRandomUnit, range = null) {
+  const { minMs, maxMs } = normalizeRequestDelay(range);
   const raw = Number(random());
   const unit = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 1 - Number.EPSILON) : 0;
-  return API_DELAY_MIN_MS + Math.floor(unit * (API_DELAY_MAX_MS - API_DELAY_MIN_MS + 1));
+  return minMs + Math.floor(unit * (maxMs - minMs + 1));
 }
 
 /**
@@ -83,6 +84,7 @@ export function createBiliExecutor(options = {}) {
   const random = options.random ?? secureRandomUnit;
   const timeoutMs = options.timeoutMs ?? BILIBILI_TIMEOUT_MS;
   const onWaitHook = options.onWait ?? null;
+  const getDelayRange = options.getDelayRange ?? (() => null);
 
   async function request(kind, params = {}, hooks = {}) {
     return runExclusive(async () => {
@@ -96,7 +98,13 @@ export function createBiliExecutor(options = {}) {
         }
       }
 
-      const waitMs = randomApiDelayMs(random);
+      let waitMs;
+      try {
+        waitMs = randomApiDelayMs(random, getDelayRange());
+      } catch {
+        // A broken preference reader must never remove the mandatory floor.
+        waitMs = randomApiDelayMs(random);
+      }
       (hooks.onWait ?? onWaitHook)?.(waitMs);
       await sleepFn(waitMs);
 
@@ -185,4 +193,3 @@ export function createBiliExecutor(options = {}) {
 
   return { request };
 }
-

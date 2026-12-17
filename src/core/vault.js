@@ -166,7 +166,7 @@ export function createVault(options = {}) {
   async function readApiKey() {
     const record = storage.get(storageKey, null);
     if (!record) {
-      throw new VaultError('NO_API_KEY', '尚未保存 API Key，请先在“模型设置”中配置。');
+      throw new VaultError('NO_API_KEY', '尚未保存 API Key，请先在“设置”中配置。');
     }
     return useRecordSecret(record, async (plaintext) => plaintext);
   }
@@ -188,7 +188,7 @@ export function createVault(options = {}) {
     }
     const record = storage.get(storageKey, null);
     if (!record) {
-      throw new VaultError('NO_API_KEY', '尚未保存 API Key，请先在“模型设置”中配置。');
+      throw new VaultError('NO_API_KEY', '尚未保存 API Key，请先在“设置”中配置。');
     }
     return useRecordSecret(record, callback);
   }

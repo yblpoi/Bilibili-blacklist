@@ -348,7 +348,7 @@ export function createLlmService(options = {}) {
     if (!source) {
       throw new LLMServiceError(
         'INVALID_SETTINGS',
-        '尚未配置 LLM 来源。请先在“模型设置”中添加来源并设为当前使用。',
+        '尚未配置 LLM 来源。请先在“设置”中添加来源并设为当前使用。',
       );
     }
     const checked = validateSourceDraft(source);

@@ -11,7 +11,7 @@ function createSummaryLine(job, stageText) {
   let detail = stageText;
   if (!detail) {
     if (runningItem) detail = `正在处理「${runningItem.name}」（UID ${runningItem.uid}）…`;
-    else if (summary.pending > 0) detail = `还有 ${summary.pending} 位等待处理；每个请求前会随机等待 0.5–4 秒。`;
+    else if (summary.pending > 0) detail = `还有 ${summary.pending} 位等待处理；每个请求前会按设置的等待时间等待。`;
     else detail = '正在整理结果…';
   }
   return {
@@ -73,7 +73,7 @@ export function openBatchBlockDialog(options) {
       : `将拉黑以下 ${pending.length} 位 UP 主：`),
     confirmList,
     h('div', { class: 'bb-banner bb-banner--warn', style: { marginTop: '10px' } },
-      '只需现在确认一次；之后不会为每个人再弹窗。每个请求前会随机等待 0.5–4 秒，任意时刻最多 1 个请求。执行中可停止，停止会在当前请求完成后生效。',
+      '只需现在确认一次；之后不会为每个人再弹窗。每个请求前会按“设置 → 等待时间”中配置的区间随机等待（最低 0.5 秒），任意时刻最多 1 个请求。执行中可停止，停止会在当前请求完成后生效。',
     ),
     progressBox,
   );
@@ -237,4 +237,3 @@ export function openBatchBlockDialog(options) {
 
   return modal;
 }
-

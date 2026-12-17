@@ -28,6 +28,35 @@ test('random delay stays inside inclusive 500–4000ms range', () => {
   assert.equal(randomApiDelayMs(() => Number.NaN), 500);
 });
 
+test('random delay supports a custom range with a hard 500ms floor', () => {
+  assert.equal(randomApiDelayMs(() => 0, { minMs: 800, maxMs: 1200 }), 800);
+  assert.equal(randomApiDelayMs(() => 0.5, { minMs: 800, maxMs: 1200 }), 1000);
+  assert.equal(randomApiDelayMs(() => 0.999999, { minMs: 800, maxMs: 1200 }), 1200);
+  assert.equal(randomApiDelayMs(() => 0, { minMs: 1000, maxMs: 1000 }), 1000);
+  assert.equal(randomApiDelayMs(() => 0, { minMs: 100, maxMs: 300 }), 500);
+  assert.equal(randomApiDelayMs(() => 0, { minMs: 2000, maxMs: 1000 }), 2000);
+});
+
+test('executor re-reads configured delay before every request', async () => {
+  let range = { minMs: 1000, maxMs: 1000 };
+  const waited = [];
+  const executor = createBiliExecutor({
+    getCookie: () => 'bili_jct=csrf',
+    random: () => 0,
+    getDelayRange: () => range,
+    sleep: async (ms) => {
+      waited.push(ms);
+    },
+    fetchImpl: async () => fakeResponse({ json: { code: 0, data: {} } }),
+  });
+  await executor.request('relation.get', { uid: '101' });
+  range = { minMs: 2000, maxMs: 2000 };
+  await executor.request('relation.get', { uid: '102' });
+  range = { minMs: 100, maxMs: 300 };
+  await executor.request('relation.get', { uid: '103' });
+  assert.deepEqual(waited, [1000, 2000, 500]);
+});
+
 test('fallback exclusive runner serializes overlapping tasks', async () => {
   const run = createExclusiveRunner({ locks: null });
   const events = [];
@@ -201,4 +230,3 @@ test('executor rejects malformed JSON shape', async () => {
     (error) => error.code === 'BAD_JSON',
   );
 });
-

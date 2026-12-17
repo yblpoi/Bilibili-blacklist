@@ -97,7 +97,7 @@ export function createCleanupView(options = {}) {
         '先只读扫描黑名单与候选资料卡，再把确认已注销的账号给你审核。判定很保守：只有黑名单昵称和资料卡都明确为“账号已注销”（或资料接口明确返回账号不存在）的账号才会进入可清理列表；网络异常、限流或名称不一致都只记为待复核，不会清理。',
       ),
       h('div', { class: 'bb-banner', style: { marginTop: '10px' } },
-        '扫描和清理都会进入同一个全局限速队列：每次 B 站请求前随机等待 0.5–4 秒，任意时刻最多 1 个请求。扫描可随时停止并续跑。',
+        '扫描和清理都会进入同一个全局限速队列：每次 B 站请求前按“设置 → 等待时间”中配置的区间随机等待（最短不低于 500ms），任意时刻最多 1 个请求。扫描可随时停止并续跑。',
       ),
       h('div', { class: 'bb-toolbar', style: { marginTop: '10px' } }, scanBtn, stopScanBtn, resetScanBtn),
       scanStatusEl,
@@ -536,4 +536,3 @@ export function createCleanupView(options = {}) {
 
   return { element: root, refresh };
 }
-

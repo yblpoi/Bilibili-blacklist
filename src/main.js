@@ -14,6 +14,9 @@ import {
   createBiliExecutor,
 } from './core/executor.js';
 import {
+  loadRequestPrefs,
+} from './core/request-prefs.js';
+import {
   createGmHttpRequester,
   createLlmService,
 } from './core/llm-service.js';
@@ -102,7 +105,9 @@ function setupVaultFrame() {
   const storage = createGMStorage();
   const keyStore = createIdbKeyStore();
   const vault = createVault({ storage, keyStore });
-  const executor = createBiliExecutor();
+  const executor = createBiliExecutor({
+    getDelayRange: () => loadRequestPrefs(storage),
+  });
   const llmService = createLlmService({
     storage,
     vault,
@@ -161,7 +166,9 @@ function mountMainPage(kind) {
   if (kind === 'home') {
     const keyStore = createIdbKeyStore();
     const vault = createVault({ storage, keyStore });
-    const executor = createBiliExecutor();
+    const executor = createBiliExecutor({
+      getDelayRange: () => loadRequestPrefs(storage),
+    });
     const llmService = createLlmService({
       storage,
       vault,

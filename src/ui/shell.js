@@ -4,7 +4,7 @@ export const PANEL_TABS = Object.freeze([
   { id: 'ai', label: 'AI 分析' },
   { id: 'keywords', label: '关键词' },
   { id: 'cleanup', label: '整理黑名单' },
-  { id: 'settings', label: '模型设置' },
+  { id: 'settings', label: '设置' },
 ]);
 
 export function createAppShell(shadowRoot, options = {}) {

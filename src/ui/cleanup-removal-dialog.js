@@ -11,7 +11,7 @@ function progressDetail(run, stageText) {
   let detail = stageText;
   if (!detail) {
     if (runningItem) detail = `正在处理 UID ${runningItem.uid}…`;
-    else if (summary.pending > 0) detail = `还有 ${summary.pending} 位等待清理；每个请求前会随机等待 0.5–4 秒。`;
+    else if (summary.pending > 0) detail = `还有 ${summary.pending} 位等待清理；每个请求前会按设置的等待时间等待。`;
     else detail = '正在整理结果…';
   }
   return {
@@ -74,7 +74,7 @@ export function openCleanupRemovalDialog(options) {
       : `将从黑名单中移除以下 ${pending.length} 个已注销账号：`),
     confirmList,
     h('div', { class: 'bb-banner bb-banner--warn', style: { marginTop: '10px' } },
-      '确认后才会发送取消拉黑请求；只需现在确认一次，不会逐个弹窗。每个请求前随机等待 0.5–4 秒，任意时刻最多 1 个请求。清理在 B 站侧不可恢复；执行中可停止，停止在当前请求完成后生效。',
+      '确认后才会发送取消拉黑请求；只需现在确认一次，不会逐个弹窗。每个请求前会按“设置 → 等待时间”中配置的区间随机等待（最低 0.5 秒），任意时刻最多 1 个请求。清理在 B 站侧不可恢复；执行中可停止，停止在当前请求完成后生效。',
     ),
     progressBox,
   );
@@ -234,4 +234,3 @@ export function openCleanupRemovalDialog(options) {
 
   return modal;
 }
-

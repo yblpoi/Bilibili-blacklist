@@ -71,7 +71,7 @@ function formatRecordMeta(record) {
 
 function failureHint(error) {
   const message = errorText(error);
-  if (/INVALID_SETTINGS|模型设置/.test(message)) return message;
+  if (/INVALID_SETTINGS|设置/.test(message)) return message;
   return message;
 }
 
@@ -152,7 +152,7 @@ export function createAiView(options) {
   refreshSamplesBtn.hidden = !sampleEnabled;
   const startBtn = button('开始 AI 分析', { kind: 'primary' });
   startBtn.disabled = !sampleEnabled;
-  const settingsLink = button('去模型设置', { kind: 'ghost', className: 'bb-btn--small' });
+  const settingsLink = button('去设置', { kind: 'ghost', className: 'bb-btn--small' });
   const analysisErrorEl = h('p', { class: 'bb-error-text', role: 'alert', hidden: true });
 
   const root = h(
@@ -855,7 +855,7 @@ export function createAiView(options) {
     } catch (error) {
       analysisFlowActive = false;
       renderSamples();
-      showError(`无法读取模型设置：${errorText(error)}`);
+      showError(`无法读取设置：${errorText(error)}`);
       return;
     }
     const activeSource =
@@ -865,13 +865,13 @@ export function createAiView(options) {
     if (!activeSource) {
       analysisFlowActive = false;
       renderSamples();
-      showError('尚未配置 LLM 来源，请先到“模型设置”添加来源并设为当前使用。');
+      showError('尚未配置 LLM 来源，请先到“设置”添加来源并设为当前使用。');
       return;
     }
     if (!activeSource.hasKey) {
       analysisFlowActive = false;
       renderSamples();
-      showError('当前 LLM 来源缺少 API Key，请到“模型设置”重新保存该来源。');
+      showError('当前 LLM 来源缺少 API Key，请到“设置”重新保存该来源。');
       return;
     }
     const settings = {
@@ -888,7 +888,7 @@ export function createAiView(options) {
     } catch {
       analysisFlowActive = false;
       renderSamples();
-      showError('模型设置中的请求地址无效，请到“模型设置”重新保存来源。');
+      showError('设置中的请求地址无效，请到“设置”重新保存来源。');
       return;
     }
     openAnalysisConfirm({
