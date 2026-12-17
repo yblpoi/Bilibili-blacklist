@@ -3,6 +3,8 @@ import { loadUiPrefs, updateUiPrefs } from '../core/ui-prefs.js';
 const EDGE_MARGIN = 8;
 const DRAG_THRESHOLD = 5;
 const DEFAULT_BOTTOM_OFFSET = 118;
+const COMPACT_ZONE = 72;
+const FALLBACK_PILL_WIDTH = 124;
 
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
@@ -13,11 +15,14 @@ function clamp(value, min, max) {
  *
  * - Drag with mouse/pen/touch; movement beyond a small threshold suppresses
  *   the click so releasing a drag never opens the panel accidentally.
- * - On release the button docks to the nearest left/right screen edge and
- *   remembers its side and vertical offset.
+ * - When the pill is dragged too close to the left/right edge, it animates
+ *   into a 42px round ball showing the single character “黑”. This avoids the
+ *   label wrapping vertically near the viewport edge.
+ * - On release the ball docks to the nearest screen edge and animates back to
+ *   the full pill; its side and vertical offset are remembered.
  * - When it loses mouse hover / keyboard focus (or the window loses focus) it
- *   becomes translucent and remains docked. Hovering or tabbing back in fades
- *   it in again.
+ *   becomes translucent (opacity is user-configurable in Settings) and stays
+ *   docked. Hovering or tabbing back in fades it in again.
  */
 export function createFabController(options = {}) {
   const fab = options.fab;
@@ -31,17 +36,28 @@ export function createFabController(options = {}) {
   let idle = true;
   let dragging = false;
   let moved = false;
+  let compact = false;
   let pointerId = null;
   let startX = 0;
   let startY = 0;
-  let startLeft = 0;
-  let startTop = 0;
+  let startCenterX = 0;
+  let startCenterY = 0;
+  let dragCenterX = 0;
+  let dragCenterY = 0;
+  let dragWidth = FALLBACK_PILL_WIDTH;
+  let dragHeight = 42;
   let suppressClick = false;
   let resizeTimer = null;
 
+  function setCompact(nextCompact) {
+    if (compact === nextCompact) return;
+    compact = Boolean(nextCompact);
+    fab.classList.toggle('bb-fab--compact', compact);
+  }
+
   function viewportBounds() {
     const rect = fab.getBoundingClientRect();
-    const width = rect.width || 132;
+    const width = rect.width || FALLBACK_PILL_WIDTH;
     const height = rect.height || 42;
     return {
       width,
@@ -53,6 +69,7 @@ export function createFabController(options = {}) {
 
   function applyDockedPosition(persist = false) {
     if (dragging) return;
+    setCompact(false);
     const bounds = viewportBounds();
     const fallbackTop = Math.max(EDGE_MARGIN, win.innerHeight - DEFAULT_BOTTOM_OFFSET);
     top = clamp(top ?? fallbackTop, EDGE_MARGIN, bounds.maxTop);
@@ -78,16 +95,6 @@ export function createFabController(options = {}) {
     if (idle && !dragging) applyDockedPosition(false);
   }
 
-  function snapAfterDrag() {
-    const rect = fab.getBoundingClientRect();
-    const bounds = viewportBounds();
-    const center = rect.left + rect.width / 2;
-    side = center < win.innerWidth / 2 ? 'left' : 'right';
-    top = clamp(rect.top, EDGE_MARGIN, bounds.maxTop);
-    fab.classList.remove('bb-fab--docked-left', 'bb-fab--docked-right');
-    applyDockedPosition(true);
-  }
-
   function onPointerDown(event) {
     if (dragging) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
@@ -95,11 +102,16 @@ export function createFabController(options = {}) {
     const rect = fab.getBoundingClientRect();
     dragging = true;
     moved = false;
+    setCompact(false);
     pointerId = event.pointerId;
     startX = event.clientX;
     startY = event.clientY;
-    startLeft = rect.left;
-    startTop = rect.top;
+    dragWidth = rect.width || FALLBACK_PILL_WIDTH;
+    dragHeight = rect.height || 42;
+    startCenterX = rect.left + rect.width / 2;
+    startCenterY = rect.top + rect.height / 2;
+    dragCenterX = startCenterX;
+    dragCenterY = startCenterY;
     // Capture so fast pointer movement outside the button keeps dragging.
     try {
       fab.setPointerCapture(event.pointerId);
@@ -120,11 +132,22 @@ export function createFabController(options = {}) {
       fab.classList.remove('bb-fab--docked-left', 'bb-fab--docked-right', 'bb-fab--idle');
     }
     event.preventDefault();
-    const bounds = viewportBounds();
-    const nextLeft = clamp(startLeft + dx, EDGE_MARGIN, bounds.maxLeft);
-    const nextTop = clamp(startTop + dy, EDGE_MARGIN, bounds.maxTop);
-    fab.style.left = `${Math.round(nextLeft)}px`;
-    fab.style.top = `${Math.round(nextTop)}px`;
+
+    const rawCenterX = startCenterX + dx;
+    const rawCenterY = startCenterY + dy;
+    const nearLeftEdge = rawCenterX - dragWidth / 2 <= COMPACT_ZONE;
+    const nearRightEdge = rawCenterX + dragWidth / 2 >= win.innerWidth - COMPACT_ZONE;
+    setCompact(nearLeftEdge || nearRightEdge);
+    const halfWidth = compact ? dragHeight / 2 : dragWidth / 2;
+    const halfHeight = dragHeight / 2;
+    const minCenterX = EDGE_MARGIN + halfWidth;
+    const maxCenterX = Math.max(minCenterX, win.innerWidth - EDGE_MARGIN - halfWidth);
+    const minCenterY = EDGE_MARGIN + halfHeight;
+    const maxCenterY = Math.max(minCenterY, win.innerHeight - EDGE_MARGIN - halfHeight);
+    dragCenterX = clamp(rawCenterX, minCenterX, maxCenterX);
+    dragCenterY = clamp(rawCenterY, minCenterY, maxCenterY);
+    fab.style.left = `${Math.round(dragCenterX - halfWidth)}px`;
+    fab.style.top = `${Math.round(dragCenterY - halfHeight)}px`;
     fab.style.right = 'auto';
     fab.style.bottom = 'auto';
   }
@@ -132,6 +155,8 @@ export function createFabController(options = {}) {
   function finishPointer(event, cancelled = false) {
     if (!dragging || event.pointerId !== pointerId) return;
     const didMove = moved;
+    const finalCenterX = dragCenterX;
+    const finalCenterY = dragCenterY;
     dragging = false;
     moved = false;
     try {
@@ -141,12 +166,17 @@ export function createFabController(options = {}) {
     }
     pointerId = null;
     fab.classList.remove('bb-fab--dragging');
+    // Restore the full pill while docked; CSS animates the width back.
+    setCompact(false);
     if (didMove) {
       suppressClick = true;
       setTimeout(() => {
         suppressClick = false;
       }, 0);
-      snapAfterDrag();
+      side = finalCenterX < win.innerWidth / 2 ? 'left' : 'right';
+      const maxTop = Math.max(EDGE_MARGIN, win.innerHeight - dragHeight - EDGE_MARGIN);
+      top = clamp(finalCenterY - dragHeight / 2, EDGE_MARGIN, maxTop);
+      applyDockedPosition(true);
       try {
         fab.blur();
       } catch {
@@ -246,6 +276,7 @@ export function createFabController(options = {}) {
   return {
     getIdle: () => idle,
     getSide: () => side,
+    isCompact: () => compact,
     destroy() {
       fab.removeEventListener('pointerdown', onPointerDown);
       fab.removeEventListener('pointermove', onPointerMove);
@@ -262,4 +293,3 @@ export function createFabController(options = {}) {
     },
   };
 }
-

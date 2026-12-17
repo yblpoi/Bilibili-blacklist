@@ -251,3 +251,55 @@ npm run verify
 - 设置只控制脚本向 B 站发送 API 请求前在全局串行锁内的等待时间，不改变 LLM 请求的超时设置；
 - 无论设置为多少，下限始终为 500ms，且全局锁仍保证同一时刻最多一个脚本 B 站请求在途；
 - 范围上限 3600000ms（1 小时）用于防止误输入极端值造成长时间卡住；需要更长的等待时应修改脚本配置上限。
+
+---
+
+# GitHub 公开与最终迭代验证（版本 1.3.0）
+
+## 1. 仓库与许可证
+
+- GitHub 仓库已创建并公开：<https://github.com/yblpoi/Bilibili-blacklist>；原有本地提交历史已推送，本轮迭代提交随后推送到 `main`。
+- 许可证经弹窗确认采用 **AGPL-3.0-only**（已向用户说明 AGPL 允许商业使用、不是禁止商用的许可证）。`LICENSE` 为 SPDX `AGPL-3.0-only` 官方全文（34,020 字符，包含 “GNU AFFERO GENERAL PUBLIC LICENSE / Version 3, 19 November 2007”）；`package.json` 标记 `"license": "AGPL-3.0-only"` 并包含 GitHub 仓库地址。
+- 推送前检查已跟踪文件，没有真实 API Key、用户 UID/昵称或 Cookie；测试文件中的 `sk-test-*` 仅为明显的假值。
+- `npm run verify` 新增许可证检查（LICENSE 与 package 一致）并移除了对 `skills/` 与复现脚本的要求。
+
+## 2. 单 UP 主拉黑立即发送
+
+- `bili.request` 仅在 `skipDelay: true` 时把标志传给执行器；执行器仍先获取全局限速锁，但跳过 `randomApiDelayMs`、`onWait` 与 `sleep`，直接构造并发送请求。批量拉黑、扫描、资料卡复核、批量清理不传 `skipDelay`，继续按等待时间设置随机等待。
+- 自动化：`skipDelay` 测试验证 2000ms 固定等待配置下 `sleep` 调用次数为 0、仍进入串行执行器、`onSend` 被调用而 `onWait` 未调用；`createVaultService` 测试验证仅显式 `true` 才透传 `skipDelay`。
+- 真实页面（未发送写入请求）：打开单 UP 主拉黑确认窗，文案包含“确认后会立即发送拉黑请求（单 UP 拉黑不随机等待）；只有批量操作才会按‘设置 → 等待时间’延时”，按钮仍为“取消 / 确认拉黑”且默认焦点在“取消”；点击取消后未发请求。
+- 未在本轮再次执行真实拉黑写入；此前首版已授权的单账号可恢复实测仍作为真实接口路径的验证记录。
+
+## 3. 悬浮按钮单字圆球动画
+
+- 新 FAB DOM：`黑名单工具` 标签、圆点与单字“黑”分别放在 `.bb-fab__label` / `.bb-fab__dot` / `.bb-fab__glyph` 中；正常宽度 124px、高 42px。
+- 拖动改为按按钮中心坐标计算；胶囊边缘进入左右 72px 区域时添加 `bb-fab--compact`，宽度 42px、高度 42px、`border-radius: 999px`，标签与圆点淡出、单字“黑”淡入；离开区域或松开鼠标时移除该类并恢复 124px 胶囊。`transition` 属性包含 width / border-radius / padding / gap / opacity，实现动画。
+- 真实页面 DOM 指针回归（测试期间临时禁用过渡以读取最终样式）：拖动靠近左边缘时类为 `bb-fab bb-fab--dragging bb-fab--compact`，rect 为 `42×42`、`border-radius=999px`、标签 opacity=0、glyph opacity=1、glyph 文本为“黑”、`white-space: nowrap`；`pointerup` 后类恢复为 `bb-fab bb-fab--docked-left bb-fab--idle`，rect 恢复 `124×42`、标签 opacity=1、glyph opacity=0，位置仍为原 top 值且面板未误触打开。
+- 拖动测试后原有位置（左边缘）保持不变。
+
+## 4. 失焦不透明度设置
+
+- `ui-prefs.fab` 新增 `idleOpacityPercent`（0–100，默认 22）；主页面将其写入 host 的 `--fab-idle-opacity`，空闲态 `.bb-fab--idle` 使用该变量。
+- 真实页面“设置 → 外观”中出现“悬浮按钮失去焦点后的不透明度”滑块；现场既有值正常保留。测试将滑块调到 50%：输出显示 `50%`、host CSS 变量为 `0.5`、禁用过渡后 idle 计算 `opacity=0.5`；切换到其他页签再切回仍为 50%，说明已持久化；随后恢复现场原值并确认 CSS 变量与计算透明度同步恢复。
+- 自动化：`ui-prefs` 测试覆盖默认值、0–100 范围夹取、非法值保持及主题修改不覆盖该值。
+
+## 5. Skill 仅作为内置提示词
+
+- 删除 `skills/` 目录及本地复现脚本；提示词与 Schema 移至 `src/prompts/bilibili-video-category-analysis.prompt.md` 与 `.schema.json`；构建生成 `src/generated/skill-assets.js` 并打包进 `dist/bilibili-blacklist.user.js`。
+- `docs/SKILL.md` 说明 Skill 已内置在用户脚本中，用户不需要本地安装、运行或授权任何 Skill/CLI；文档不包含 `reproduce.mjs` 或 `node skills/...` 本地运行步骤。
+- `tests/prompt.test.mjs` 验证内嵌提示词/Schema 与源文件同步、版本为 1.0.0、提示词含不可信数据/证据要求；文档声明内置与无需本地运行。
+- `scripts/verify.mjs` 移除对 `skills/` 与复现脚本的必需文件检查，新增 `docs/SKILL.md`、`docs/LIMITATIONS.md`、`docs/README.md`、`src/prompts/*` 检查。
+
+## 6. README 与文档重写
+
+- README 安装方法改为篡改猴 / 暴力猴 / 脚本猫 + GitHub 线上安装链接，并给出中国用户 `gh-proxy` 反代安装示例链接；脚本仓库地址指向公开 GitHub 仓库。
+- README 不再包含 Skill 具体内容、离线复现步骤、“已知边界”与“设计文档”部分；Skill 说明移至 `docs/SKILL.md`，已知边界移至 `docs/LIMITATIONS.md`，设计文档索引移至 `docs/README.md`。
+- README 更新了单 UP 主立即拉黑、仅批量等待、等待时间设置、悬浮按钮单字圆球动画、失焦不透明度与内置提示词说明。
+
+## 7. 自动化与真实页面结果
+
+- `npm test`：**97 项通过，0 项失败**。
+- `npm run build`：成功生成 `dist/bilibili-blacklist.user.js`（`@version 1.3.0`）。
+- `npm run verify`：6 项检查通过（必需文件、版本一致、内嵌提示词同步、AGPL 许可证、根目录清洁、无硬编码 Key）。
+- ScriptCat 中已安装 1.3.0、单实例、已启用；真实页面确认页签“设置”、FAB 结构与 CSS 过渡属性、滑块持久化、单字圆球拖动和单拉黑确认文案。验证后保留用户的真实 LLM 来源、关键词、分析状态、FAB 位置与既有不透明度设置，未执行真实拉黑/清理写入。
+- 本轮的 GitHub 仓库创建与推送属于代码托管操作，未向 B 站发送任何额外请求。

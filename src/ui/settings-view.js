@@ -9,6 +9,8 @@ import {
 } from '../core/constants.js';
 import {
   THEME_OPTIONS,
+  loadUiPrefs,
+  updateUiPrefs,
 } from '../core/ui-prefs.js';
 import {
   defaultBaseUrlFor,
@@ -58,7 +60,7 @@ function sourceHost(source) {
  * thinking off and the protocol's minimum output-token budget.
  */
 export function createSettingsView(options) {
-  const { storage, service, modals, toast, themeController } = options;
+  const { storage, service, modals, toast, themeController, applyFabIdleOpacity } = options;
   let state = { version: 2, activeId: null, effort: 'off', sources: [] };
   let editingId = null;
   let editingNew = false;
@@ -79,6 +81,18 @@ export function createSettingsView(options) {
     themeSelect.appendChild(h('option', { value: item.value, text: item.label }));
   }
   const themeHintEl = h('p', { class: 'bb-hint', id: 'bb-theme-hint' });
+  const idleOpacityInput = h('input', {
+    type: 'range',
+    id: 'bb-setting-idle-opacity',
+    min: '0',
+    max: '100',
+    step: '1',
+    'aria-label': '悬浮按钮失去焦点后的不透明度百分比',
+  });
+  const idleOpacityValueEl = h('output', {
+    class: 'bb-range-value',
+    for: 'bb-setting-idle-opacity',
+  });
 
   const delayMinInput = h('input', {
     class: 'bb-input',
@@ -193,6 +207,16 @@ export function createSettingsView(options) {
       h('h3', { class: 'bb-section-title' }, '外观'),
       field('bb-setting-theme', '主题', themeSelect, '支持浅色、深色，或跟随系统外观自动切换。'),
       themeHintEl,
+      h(
+        'div',
+        { class: 'bb-field', style: { marginTop: '12px' } },
+        h('label', { class: 'bb-label', for: 'bb-setting-idle-opacity' }, '悬浮按钮失去焦点后的不透明度'),
+        h('div', { class: 'bb-range-row' }, idleOpacityInput, idleOpacityValueEl),
+        h('p', {
+          class: 'bb-hint',
+          text: '0% 完全透明，100% 保持不透明；默认 22%。修改立即生效并保存。',
+        }),
+      ),
     ),
     h(
       'div',
@@ -304,6 +328,19 @@ export function createSettingsView(options) {
     themeHintEl.textContent = pref === 'system'
       ? `当前：跟随系统（当前系统为${resolved === 'dark' ? '深色' : '浅色'}）。`
       : `当前：${prefLabel}模式。`;
+  }
+
+  function refreshIdleOpacity() {
+    const value = loadUiPrefs(storage).fab.idleOpacityPercent;
+    idleOpacityInput.value = String(value);
+    idleOpacityValueEl.textContent = `${value}%`;
+  }
+
+  function onIdleOpacityInput() {
+    const value = Math.min(100, Math.max(0, Math.round(Number(idleOpacityInput.value) || 0)));
+    updateUiPrefs(storage, { fab: { idleOpacityPercent: value } });
+    applyFabIdleOpacity?.(value);
+    idleOpacityValueEl.textContent = `${value}%`;
   }
 
   function setDelayMessage(message, kind = 'hint') {
@@ -595,6 +632,7 @@ export function createSettingsView(options) {
   async function refresh() {
     themeSelect.value = themeController?.preference || themeSelect.value || 'system';
     updateThemeHint();
+    refreshIdleOpacity();
     refreshDelaySettings();
     const serial = ++refreshSerial;
     try {
@@ -807,6 +845,7 @@ export function createSettingsView(options) {
     themeController?.setTheme(themeSelect.value);
     updateThemeHint();
   });
+  idleOpacityInput.addEventListener('input', onIdleOpacityInput);
   saveDelayBtn.addEventListener('click', saveDelaySettings);
   delayMinInput.addEventListener('input', () => {
     setDelayMessage('等待时间有未保存修改；请点击“保存等待时间”。');
@@ -858,6 +897,7 @@ export function createSettingsView(options) {
 
   themeSelect.value = themeController?.preference || 'system';
   updateThemeHint();
+  refreshIdleOpacity();
   refreshDelaySettings();
   renderEffort();
   updateKeyStatus();

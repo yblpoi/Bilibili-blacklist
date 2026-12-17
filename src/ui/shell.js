@@ -92,7 +92,10 @@ export function createAppShell(shadowRoot, options = {}) {
     'aria-label': '打开 Bilibili 黑名单工具',
     'aria-controls': 'bb-blacklist-panel',
     'aria-expanded': 'false',
-  }, h('span', { class: 'bb-fab__dot', 'aria-hidden': 'true' }), '黑名单工具');
+  },
+  h('span', { class: 'bb-fab__dot', 'aria-hidden': 'true' }),
+  h('span', { class: 'bb-fab__label' }, '黑名单工具'),
+  h('span', { class: 'bb-fab__glyph', 'aria-hidden': 'true' }, '黑'));
   panel.id = 'bb-blacklist-panel';
 
   function emitTabChange() {

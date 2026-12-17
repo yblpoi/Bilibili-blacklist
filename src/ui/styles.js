@@ -124,11 +124,13 @@ select option { background: var(--bg-elevated); color: var(--text); }
   z-index: 2147483000;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
+  width: 124px;
   height: 42px;
-  padding: 0 16px;
+  padding: 0 12px;
   border: 1px solid var(--accent-border);
-  border-radius: 14px 0 0 14px;
+  border-radius: 14px;
   background: var(--fab-bg);
   color: var(--accent-text);
   box-shadow: var(--fab-shadow);
@@ -138,19 +140,21 @@ select option { background: var(--bg-elevated); color: var(--text); }
   cursor: grab;
   user-select: none;
   touch-action: none;
+  white-space: nowrap;
+  overflow: hidden;
   backdrop-filter: blur(8px);
-  transition: opacity .25s ease, box-shadow .15s ease, transform .15s ease, background .15s ease;
+  transition: opacity .25s ease, box-shadow .15s ease, transform .15s ease, background .15s ease,
+    width .18s ease, border-radius .2s ease, padding .18s ease, gap .18s ease;
 }
 .bb-fab:hover { transform: translateY(-1px); background: var(--bg-elevated); box-shadow: var(--fab-hover-shadow); }
 .bb-fab:active { transform: translateY(0); }
 .bb-fab--docked-left { border-radius: 0 14px 14px 0; border-left-width: 0; }
 .bb-fab--docked-right { border-radius: 14px 0 0 14px; border-right-width: 0; }
-.bb-fab--idle { opacity: .22; box-shadow: none; }
+.bb-fab--idle { opacity: var(--fab-idle-opacity, .22); box-shadow: none; }
 .bb-fab--idle:hover, .bb-fab--idle:focus-visible { opacity: 1; box-shadow: var(--fab-shadow); }
 .bb-fab--dragging {
   cursor: grabbing;
   opacity: 1 !important;
-  transition: none;
   box-shadow: var(--fab-hover-shadow);
 }
 .bb-fab:focus-visible, .bb-btn:focus-visible, .bb-icon-btn:focus-visible, .bb-tab:focus-visible,
@@ -158,7 +162,28 @@ select option { background: var(--bg-elevated); color: var(--text); }
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
-.bb-fab__dot { width: 8px; height: 8px; border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); flex: 0 0 auto; }
+.bb-fab__dot {
+  width: 8px; height: 8px; border-radius: 999px; background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); flex: 0 0 auto;
+  transition: width .18s ease, opacity .12s ease;
+}
+.bb-fab__label {
+  flex: 0 0 auto; max-width: 96px; overflow: hidden; white-space: nowrap;
+  transition: max-width .18s ease, opacity .12s ease;
+}
+.bb-fab__glyph {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 18px; max-width: 0; opacity: 0; overflow: hidden;
+  font-size: 18px; font-weight: 700; line-height: 1;
+  transition: max-width .18s ease, opacity .14s ease;
+}
+.bb-fab--compact {
+  width: 42px; height: 42px; padding: 0; gap: 0; border-radius: 999px;
+  border-left-width: 1px; border-right-width: 1px;
+}
+.bb-fab--compact .bb-fab__dot { width: 0; opacity: 0; }
+.bb-fab--compact .bb-fab__label { max-width: 0; opacity: 0; }
+.bb-fab--compact .bb-fab__glyph { max-width: 24px; opacity: 1; }
 
 .bb-panel {
   position: fixed;
@@ -224,6 +249,9 @@ select option { background: var(--bg-elevated); color: var(--text); }
 .bb-input::placeholder, .bb-textarea::placeholder { color: var(--placeholder); }
 .bb-input:hover, .bb-textarea:hover, .bb-select:hover { border-color: var(--border-hover); }
 .bb-input:focus, .bb-textarea:focus, .bb-select:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--focus-ring); }
+.bb-range-row { display: flex; align-items: center; gap: 12px; }
+.bb-range-row input[type="range"] { flex: 1 1 auto; min-width: 0; height: 24px; accent-color: var(--accent); cursor: pointer; }
+.bb-range-value { flex: 0 0 auto; min-width: 46px; text-align: right; color: var(--accent-text); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
 
 .bb-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 12px;
@@ -347,7 +375,6 @@ select option { background: var(--bg-elevated); color: var(--text); }
 .bb-actions-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 details > summary { list-style-position: inside; }
 @media (max-width: 560px) {
-  .bb-fab { height: 40px; padding: 0 13px; }
   .bb-panel { left: 12px; right: 12px; bottom: 66px; width: auto; max-height: calc(100vh - 86px); }
   .bb-tabpane { padding: 14px; }
   .bb-actions-grid { grid-template-columns: 1fr; }

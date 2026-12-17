@@ -98,15 +98,19 @@ export function createBiliExecutor(options = {}) {
         }
       }
 
-      let waitMs;
-      try {
-        waitMs = randomApiDelayMs(random, getDelayRange());
-      } catch {
-        // A broken preference reader must never remove the mandatory floor.
-        waitMs = randomApiDelayMs(random);
+      // Single-UP blocking opts out of the random delay and is sent as soon as
+      // the serial lock is available. Batch operations keep the delay.
+      if (hooks.skipDelay !== true) {
+        let waitMs;
+        try {
+          waitMs = randomApiDelayMs(random, getDelayRange());
+        } catch {
+          // A broken preference reader must never remove the mandatory floor.
+          waitMs = randomApiDelayMs(random);
+        }
+        (hooks.onWait ?? onWaitHook)?.(waitMs);
+        await sleepFn(waitMs);
       }
-      (hooks.onWait ?? onWaitHook)?.(waitMs);
-      await sleepFn(waitMs);
 
       let built;
       try {

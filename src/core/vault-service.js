@@ -33,6 +33,7 @@ export function createVaultService(deps = {}) {
       const params =
         payload.params && typeof payload.params === 'object' ? payload.params : {};
       return executor.request(kind, params, {
+        skipDelay: payload.skipDelay === true,
         onWait(waitMs) {
           hooks.emit?.('waiting', { waitMs });
         },

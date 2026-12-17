@@ -1,8 +1,14 @@
 {
   "name": "bilibili-blacklist-userscript",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yblpoi/Bilibili-blacklist.git"
+  },
+  "homepage": "https://github.com/yblpoi/Bilibili-blacklist",
   "description": "Bilibili UP 主拉黑、AI 类别分析与已注销黑名单清理的 ScriptCat 用户脚本",
   "scripts": {
     "generate:skill": "node scripts/generate-skill-assets.mjs",

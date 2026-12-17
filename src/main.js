@@ -17,6 +17,9 @@ import {
   loadRequestPrefs,
 } from './core/request-prefs.js';
 import {
+  loadUiPrefs,
+} from './core/ui-prefs.js';
+import {
   createGmHttpRequester,
   createLlmService,
 } from './core/llm-service.js';
@@ -154,6 +157,12 @@ function mountMainPage(kind) {
   const { host, shadowRoot } = createRootHost();
   const storage = createGMStorage();
   const knownBlocked = loadKnownBlocked(storage);
+  const applyFabIdleOpacity = (percent = loadUiPrefs(storage).fab.idleOpacityPercent) => {
+    const numeric = Number(percent);
+    const clamped = Number.isFinite(numeric) ? Math.min(100, Math.max(0, numeric)) : 22;
+    host.style.setProperty('--fab-idle-opacity', String(clamped / 100));
+  };
+  applyFabIdleOpacity();
   const themeController = createThemeController({
     storage,
     host,
@@ -199,6 +208,7 @@ function mountMainPage(kind) {
     modals,
     toast,
     themeController,
+    applyFabIdleOpacity,
   });
   shell.panes.settings.appendChild(settingsView.element);
 

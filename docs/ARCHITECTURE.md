@@ -43,17 +43,17 @@ result back via postMessage
   - `relation.modify`：`POST /x/relation/modify`（仅 `act=5` 拉黑 / `act=6` 取消拉黑）
   - `blacklist.list`：`GET /x/relation/blacks?re_version=0&ps=20&pn=`
   - `user.card`：`GET /x/web-interface/card?mid=&photo=false`
-- 请求前随机等待发生在锁内，因此跨标签页、跨子域连续请求也至少间隔 500ms 且单请求在途。
+- 批量操作的请求前随机等待发生在锁内，因此跨标签页、跨子域连续批量请求也至少间隔 500ms 且单请求在途。单 UP 主拉黑在 RPC 中传 `skipDelay: true`，由执行器跳过随机等待（不调用 `onWait`、不 `sleep`），但仍先取得同一把全局串行锁，确认后立即发送。
 - `navigator.locks` 不可用时退化为同一执行器内的 Promise 串行队列；并显示能力提示。
-- 随机等待使用 `crypto.getRandomValues` 生成均匀整数，范围为 `bb:v2:request-prefs` 中配置的 `[minMs, maxMs]`（默认 500–4000ms，含端点）；每次实际请求前都由可信执行器重新读取，保存后立即对后续请求生效，跨标签页/隐藏桥共享；硬下限 500ms，配置上限 3,600,000ms。两端相同即为固定等待。
+- 批量操作的随机等待使用 `crypto.getRandomValues` 生成均匀整数，范围为 `bb:v2:request-prefs` 中配置的 `[minMs, maxMs]`（默认 500–4000ms，含端点）；每次实际批量请求前都由可信执行器重新读取，保存后立即对后续请求生效，跨标签页/隐藏桥共享；硬下限 500ms，配置上限 3,600,000ms。两端相同即为固定等待。
 - 连续任务可以停止；停止信号只在当前请求完成后生效，不会撤销已发出的请求。
 
 ### 等待时间设置
 
 - “设置”页（原“模型设置”页签）提供“等待时间”卡片：最短等待、最长等待两个整数毫秒输入框与“保存等待时间”按钮。
 - 前端通过 `validateRequestDelay` 校验：整数、`minMs >= 500`、`maxMs >= minMs`、两项均不超过 3,600,000ms；校验失败不写入存储并保留原有效值。`saveRequestPrefs` 只写入校验通过的值到 `bb:v2:request-prefs`。
-- 执行器通过 `createBiliExecutor({ getDelayRange: () => loadRequestPrefs(storage) })` 在每次加锁后的请求前读取最新区间并调用 `randomApiDelayMs(random, range)`；即使读到损坏/缺失的偏好，也由 `normalizeRequestDelay` 将下限夹到 500ms 且不会出现反向区间。
-- 该等待仅适用于脚本发起的 B 站 API 请求；LLM 请求的网络超时不受此设置影响。全局限速锁与“一次只允许一个 B 站请求在途”的约束不随设置改变。
+- 执行器通过 `createBiliExecutor({ getDelayRange: () => loadRequestPrefs(storage) })` 在每次加锁后的批量请求前读取最新区间并调用 `randomApiDelayMs(random, range)`；即使读到损坏/缺失的偏好，也由 `normalizeRequestDelay` 将下限夹到 500ms 且不会出现反向区间。`hooks.skipDelay === true` 时完全跳过等待与 `onWait`，仅执行锁、请求与 `onSend`。
+- 该等待仅适用于脚本发起的**批量** B 站 API 请求（批量拉黑、扫描、资料卡复核、批量清理）；单个 UP 主拉黑不等待。LLM 请求的网络超时不受此设置影响。全局限速锁与“一次只允许一个 B 站请求在途”的约束不随设置改变。
 
 ## 3. API Key 加密与多来源条目
 
@@ -118,16 +118,14 @@ result back via postMessage
 - 测试始终使用 `effort: 'off'`，并覆盖最小输出预算：OpenAI Chat `max_tokens=1`、Anthropic Messages `max_tokens=1`、OpenAI Responses `max_output_tokens=16`；系统与用户提示词为极短连接测试文本。
 - 测试成功条件：HTTP 2xx、响应是有效 JSON、且不存在 provider 错误对象（`error` 字段）。不要求可解析正文，因为最小 token 可能导致空文本、截断或 `finish_reason=length`；失败错误同样做 Key 脱敏，不自动重试。
 
-## 5. 分析 Skill 与确定性后处理
+## 5. 内置分析提示词（Skill）与确定性后处理
 
-`skills/bilibili-video-category-analysis/` 是单一事实来源：
+分析 Skill 只作为**内置提示词**存在于用户脚本中，用户无需在本地安装、运行任何 Skill、CLI 或复现脚本：
 
-- `SKILL.md`：使用场景、输入、流程、规则与复现方法。
-- `prompt.md`：固定系统提示词（含版本）。
-- `output.schema.json`：允许的结构与数量约束。
-- `scripts/reproduce.mjs`：给定输入与模型原始响应，离线生成规范化结果与 SHA-256 指纹。
-
-构建时 `scripts/generate-skill-assets.mjs` 读取 `prompt.md` 与 `output.schema.json` 生成 `src/generated/skill-assets.js`，防止提示词漂移。
+- 提示词源文件：`src/prompts/bilibili-video-category-analysis.prompt.md`（固定系统提示词，含版本占位符）。
+- 输出结构约束：`src/prompts/bilibili-video-category-analysis.schema.json`。
+- 说明文档：`docs/SKILL.md`（不参与运行，只是开发与维护说明）。
+- 构建时 `scripts/generate-skill-assets.mjs` 读取上述两份源文件生成 `src/generated/skill-assets.js`，并被打包进 `dist/bilibili-blacklist.user.js`；`npm run build` 会自动同步，防止提示词漂移。仓库不再提供本地 Skill 运行/离线复现脚本。
 
 确定性后处理：
 
@@ -166,8 +164,8 @@ src/
     ai-analysis.js         prompt 输入、解析、验证、关键词、匹配
     cleanup.js             注销判定、扫描/清理状态转换
     batch-job.js           批量拉黑任务状态机与断点恢复
-    ui-prefs.js            主题与悬浮按钮位置偏好
-    request-prefs.js       每次 B 站请求的等待时间区间、校验与 500ms 下限
+    ui-prefs.js            主题、悬浮按钮位置与失焦不透明度偏好
+    request-prefs.js       批量 B 站请求的等待时间区间、校验与 500ms 下限
   ui/
     styles.js              Shadow DOM 样式
     dom.js / modal.js / toast.js / shell.js  通用 DOM、确认窗、Toast、面板框架
@@ -181,13 +179,16 @@ src/
     batch-block-dialog.js  一次确认的批量拉黑进度弹窗
   generated/
     skill-assets.js        构建生成（提示词、Schema、版本）
+  prompts/
+    bilibili-video-category-analysis.prompt.md   固定提示词源文件
+    bilibili-video-category-analysis.schema.json 输出 Schema 源文件
 ```
 
 ## 8. 数据与隐私
 
 - 本地存储（同一脚本的 GM 存储跨子域共享）：
   - `bb:v2:llm-config`：来源条目（协议/Base URL/模型/加密 Key 密文）、当前来源 ID、全局思考强度；
-  - `bb:v2:ui-prefs`：主题偏好（system/light/dark）与悬浮按钮吸附边/垂直位置；
+  - `bb:v2:ui-prefs`：主题偏好（system/light/dark）与悬浮按钮吸附边/垂直位置、`idleOpacityPercent`（0–100，默认 22）；
   - `bb:v2:request-prefs`：B 站请求等待时间区间 `{version:1,minMs,maxMs,updatedAt}`（默认 500–4000ms，minMs 硬下限 500ms）；
   - `bb:v1:keywords`、`bb:v1:last-analysis`、`bb:v1:known-blocked`、批量/清理任务断点等既有键。
   - 所有条目带版本号；旧版 `bb:v1:settings` / `bb:v1:vault` 只用于一次性迁移，不再由新界面写入。
@@ -207,7 +208,8 @@ src/
 - `createFabController` 管理 DOM 事件与位置状态；初始从 `ui-prefs.fab` 恢复吸附边与 `top`，无记录时默认右侧靠下。
 - `pointerdown` 记录起点并调用 `setPointerCapture`；只有移动超过 5px 才进入拖动，避免误触发点击；`pointerup` 后若发生拖动则抑制紧随其后的 `click`，面板不会被意外打开。
 - 释放后按按钮中心相对视口中心选择左/右边缘（`left:0` 或 `right:0`），垂直位置限制在 `8px` 到视口高度减按钮高度减 `8px` 之间，并持久化到 `ui-prefs.fab`。
-- 失去鼠标悬停、键盘焦点或窗口失焦时，添加 `bb-fab--idle`（约 22% 不透明度）；鼠标移入或键盘聚焦时移除。按钮始终保持可点击/可聚焦；窗口 `resize` 时重新夹取位置。
+- 拖动采用按钮中心坐标；当胶囊靠近左右边缘（72px 内）时，`bb-fab--compact` 通过 width / padding / border-radius / label opacity 过渡动画收缩为 42px 单字“黑”圆球，避免文字竖排；离开边缘或松开鼠标时移除该类并恢复完整胶囊。松开后按中心选择最近左右边缘并恢复样式。
+- 失去鼠标悬停、键盘焦点或窗口失焦时，添加 `bb-fab--idle`，不透明度读取 `--fab-idle-opacity`（来自 `ui-prefs.fab.idleOpacityPercent`，0–100%，默认 22%）；鼠标移入或键盘聚焦时移除。按钮始终保持可点击/可聚焦；窗口 `resize` 时重新夹取位置。
 - 打开面板时焦点移入当前页签，使悬浮按钮失焦并进入透明吸附状态；页面刷新后恢复上次的吸附边与高度。
 
 ### 候选主页链接与清除分析结果

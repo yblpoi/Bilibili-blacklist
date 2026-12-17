@@ -5,13 +5,19 @@ import { fileURLToPath } from 'node:url';
 import { ANALYSIS_SPEC_VERSION } from '../src/core/constants.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const skillDir = path.join(root, 'skills', 'bilibili-video-category-analysis');
+const promptDir = path.join(root, 'src', 'prompts');
 const outputFile = path.join(root, 'src', 'generated', 'skill-assets.js');
 
 export async function generateSkillAssets() {
-  const promptTemplate = await readFile(path.join(skillDir, 'prompt.md'), 'utf8');
+  const promptTemplate = await readFile(
+    path.join(promptDir, 'bilibili-video-category-analysis.prompt.md'),
+    'utf8',
+  );
   const prompt = promptTemplate.replaceAll('{{SKILL_VERSION}}', ANALYSIS_SPEC_VERSION).trim();
-  const schemaText = await readFile(path.join(skillDir, 'output.schema.json'), 'utf8');
+  const schemaText = await readFile(
+    path.join(promptDir, 'bilibili-video-category-analysis.schema.json'),
+    'utf8',
+  );
   const schema = JSON.parse(schemaText);
   const promptSha = createHash('sha256').update(prompt, 'utf8').digest('hex');
   const specSha = createHash('sha256')
@@ -35,4 +41,3 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const result = await generateSkillAssets();
   console.log(`Generated ${path.relative(root, result.outputFile)} (spec ${ANALYSIS_SPEC_VERSION})`);
 }
-

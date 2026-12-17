@@ -19,20 +19,20 @@ test('UI prefs default to system theme and persisted floating-button docking', (
   assert.deepEqual(loadUiPrefs(storage), {
     version: 1,
     theme: 'system',
-    fab: { side: 'right', top: null },
+    fab: { side: 'right', top: null, idleOpacityPercent: 22 },
   });
   updateUiPrefs(storage, { theme: 'dark' });
-  updateUiPrefs(storage, { fab: { side: 'left', top: 240 } });
+  updateUiPrefs(storage, { fab: { side: 'left', top: 240, idleOpacityPercent: 45 } });
   assert.deepEqual(loadUiPrefs(storage), {
     version: 1,
     theme: 'dark',
-    fab: { side: 'left', top: 240 },
+    fab: { side: 'left', top: 240, idleOpacityPercent: 45 },
   });
   updateUiPrefs(storage, { theme: 'invalid', fab: { side: 'up', top: -1 } });
   assert.deepEqual(loadUiPrefs(storage), {
     version: 1,
     theme: 'dark',
-    fab: { side: 'left', top: 240 },
+    fab: { side: 'left', top: 240, idleOpacityPercent: 45 },
   });
 });
 
@@ -42,7 +42,22 @@ test('invalid stored UI prefs fall back safely', () => {
   assert.deepEqual(loadUiPrefs(storage), {
     version: 1,
     theme: 'system',
-    fab: { side: 'right', top: null },
+    fab: { side: 'right', top: null, idleOpacityPercent: 22 },
   });
 });
 
+test('floating button idle opacity can be changed and is clamped to 0–100%', () => {
+  const storage = createMemoryStorage();
+  updateUiPrefs(storage, { fab: { idleOpacityPercent: 0 } });
+  assert.equal(loadUiPrefs(storage).fab.idleOpacityPercent, 0);
+  updateUiPrefs(storage, { fab: { idleOpacityPercent: 65 } });
+  assert.equal(loadUiPrefs(storage).fab.idleOpacityPercent, 65);
+  updateUiPrefs(storage, { fab: { idleOpacityPercent: 250 } });
+  assert.equal(loadUiPrefs(storage).fab.idleOpacityPercent, 100);
+  updateUiPrefs(storage, { fab: { idleOpacityPercent: -20 } });
+  assert.equal(loadUiPrefs(storage).fab.idleOpacityPercent, 0);
+  updateUiPrefs(storage, { fab: { idleOpacityPercent: 'oops' } });
+  assert.equal(loadUiPrefs(storage).fab.idleOpacityPercent, 0);
+  updateUiPrefs(storage, { theme: 'light' });
+  assert.equal(loadUiPrefs(storage).fab.idleOpacityPercent, 0);
+});

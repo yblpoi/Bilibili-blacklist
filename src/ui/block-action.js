@@ -56,7 +56,7 @@ export function openSingleBlockDialog(options) {
       ? h('div', { class: 'bb-banner bb-banner--warn' }, '本地记录显示你之前已拉黑该 UP 主；如果已在 B 站解除拉黑，可以再次拉黑。')
       : null,
     h('p', { class: 'bb-hint' },
-      '确认后，脚本会在 B 站请求前按“设置 → 等待时间”里配置的区间串行等待（最短不低于 0.5 秒），再发送拉黑请求；期间不能关闭此对话框。拉黑后的内容展示与互动限制遵循 B 站黑名单规则，可在 B 站手动解除。',
+      '确认后会立即发送拉黑请求（单 UP 拉黑不随机等待）；只有批量操作才会按“设置 → 等待时间”延时。请求期间不能关闭此对话框。拉黑后的内容展示与互动限制遵循 B 站黑名单规则，可在 B 站手动解除。',
     ),
     progressEl,
     errorEl,
@@ -84,16 +84,13 @@ export function openSingleBlockDialog(options) {
     errorEl.hidden = true;
     progressEl.hidden = false;
     progressEl.className = 'bb-progress';
-    progressEl.textContent = '正在进入全局限速队列…';
+    progressEl.textContent = '正在进入全局串行队列，准备发送拉黑请求…';
 
     try {
       const result = await service.call(
         'bili.request',
-        { kind: 'relation.modify', params: { uid: safeUid, act: 5 } },
+        { kind: 'relation.modify', params: { uid: safeUid, act: 5 }, skipDelay: true },
         {
-          onWait(waitMs) {
-            progressEl.textContent = `已取得发送许可，将在约 ${(waitMs / 1000).toFixed(1)} 秒后发送拉黑请求…`;
-          },
           onSend() {
             progressEl.textContent = '正在发送拉黑请求…';
           },

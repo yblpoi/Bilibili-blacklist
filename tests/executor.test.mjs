@@ -152,6 +152,42 @@ test('executor emits waiting/sending hooks after delay starts and before fetch',
   assert.deepEqual(events, ['wait:500', 'sleep', 'send']);
 });
 
+test('skipDelay sends immediately without sleep or onWait but still uses the serial runner', async () => {
+  let sleeps = 0;
+  let exclusiveCalls = 0;
+  const events = [];
+  const executor = createBiliExecutor({
+    getCookie: () => 'bili_jct=csrf',
+    random: () => 0.5,
+    getDelayRange: () => ({ minMs: 2000, maxMs: 2000 }),
+    runExclusive: async (task) => {
+      exclusiveCalls += 1;
+      return task();
+    },
+    sleep: async () => {
+      sleeps += 1;
+    },
+    fetchImpl: async () => fakeResponse({ json: { code: 0, message: '0', data: {} } }),
+  });
+  const result = await executor.request(
+    'relation.modify',
+    { uid: '123', act: 5 },
+    {
+      skipDelay: true,
+      onWait() {
+        events.push('wait');
+      },
+      onSend() {
+        events.push('send');
+      },
+    },
+  );
+  assert.equal(result.code, 0);
+  assert.equal(sleeps, 0);
+  assert.equal(exclusiveCalls, 1);
+  assert.deepEqual(events, ['send']);
+});
+
 test('missing CSRF fails before waiting or sending any request', async () => {
   let slept = false;
   let fetched = false;

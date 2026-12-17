@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bilibili 黑名单工具
 // @namespace    https://bb-blacklist.local/
-// @version      1.2.0
+// @version      1.3.0
 // @description  首页/搜索页确认拉黑 UP 主、AI 类别分析与可复现 Skill、清理已注销黑名单账号
 // @author       Bilibili Blacklist contributors
 // @license      MIT
@@ -144,11 +144,13 @@ select option { background: var(--bg-elevated); color: var(--text); }
   z-index: 2147483000;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
+  width: 124px;
   height: 42px;
-  padding: 0 16px;
+  padding: 0 12px;
   border: 1px solid var(--accent-border);
-  border-radius: 14px 0 0 14px;
+  border-radius: 14px;
   background: var(--fab-bg);
   color: var(--accent-text);
   box-shadow: var(--fab-shadow);
@@ -158,19 +160,21 @@ select option { background: var(--bg-elevated); color: var(--text); }
   cursor: grab;
   user-select: none;
   touch-action: none;
+  white-space: nowrap;
+  overflow: hidden;
   backdrop-filter: blur(8px);
-  transition: opacity .25s ease, box-shadow .15s ease, transform .15s ease, background .15s ease;
+  transition: opacity .25s ease, box-shadow .15s ease, transform .15s ease, background .15s ease,
+    width .18s ease, border-radius .2s ease, padding .18s ease, gap .18s ease;
 }
 .bb-fab:hover { transform: translateY(-1px); background: var(--bg-elevated); box-shadow: var(--fab-hover-shadow); }
 .bb-fab:active { transform: translateY(0); }
 .bb-fab--docked-left { border-radius: 0 14px 14px 0; border-left-width: 0; }
 .bb-fab--docked-right { border-radius: 14px 0 0 14px; border-right-width: 0; }
-.bb-fab--idle { opacity: .22; box-shadow: none; }
+.bb-fab--idle { opacity: var(--fab-idle-opacity, .22); box-shadow: none; }
 .bb-fab--idle:hover, .bb-fab--idle:focus-visible { opacity: 1; box-shadow: var(--fab-shadow); }
 .bb-fab--dragging {
   cursor: grabbing;
   opacity: 1 !important;
-  transition: none;
   box-shadow: var(--fab-hover-shadow);
 }
 .bb-fab:focus-visible, .bb-btn:focus-visible, .bb-icon-btn:focus-visible, .bb-tab:focus-visible,
@@ -178,7 +182,28 @@ select option { background: var(--bg-elevated); color: var(--text); }
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
-.bb-fab__dot { width: 8px; height: 8px; border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); flex: 0 0 auto; }
+.bb-fab__dot {
+  width: 8px; height: 8px; border-radius: 999px; background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); flex: 0 0 auto;
+  transition: width .18s ease, opacity .12s ease;
+}
+.bb-fab__label {
+  flex: 0 0 auto; max-width: 96px; overflow: hidden; white-space: nowrap;
+  transition: max-width .18s ease, opacity .12s ease;
+}
+.bb-fab__glyph {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 18px; max-width: 0; opacity: 0; overflow: hidden;
+  font-size: 18px; font-weight: 700; line-height: 1;
+  transition: max-width .18s ease, opacity .14s ease;
+}
+.bb-fab--compact {
+  width: 42px; height: 42px; padding: 0; gap: 0; border-radius: 999px;
+  border-left-width: 1px; border-right-width: 1px;
+}
+.bb-fab--compact .bb-fab__dot { width: 0; opacity: 0; }
+.bb-fab--compact .bb-fab__label { max-width: 0; opacity: 0; }
+.bb-fab--compact .bb-fab__glyph { max-width: 24px; opacity: 1; }
 
 .bb-panel {
   position: fixed;
@@ -244,6 +269,9 @@ select option { background: var(--bg-elevated); color: var(--text); }
 .bb-input::placeholder, .bb-textarea::placeholder { color: var(--placeholder); }
 .bb-input:hover, .bb-textarea:hover, .bb-select:hover { border-color: var(--border-hover); }
 .bb-input:focus, .bb-textarea:focus, .bb-select:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--focus-ring); }
+.bb-range-row { display: flex; align-items: center; gap: 12px; }
+.bb-range-row input[type="range"] { flex: 1 1 auto; min-width: 0; height: 24px; accent-color: var(--accent); cursor: pointer; }
+.bb-range-value { flex: 0 0 auto; min-width: 46px; text-align: right; color: var(--accent-text); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
 
 .bb-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 0 12px;
@@ -367,7 +395,6 @@ select option { background: var(--bg-elevated); color: var(--text); }
 .bb-actions-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 details > summary { list-style-position: inside; }
 @media (max-width: 560px) {
-  .bb-fab { height: 40px; padding: 0 13px; }
   .bb-panel { left: 12px; right: 12px; bottom: 66px; width: auto; max-height: calc(100vh - 86px); }
   .bb-tabpane { padding: 14px; }
   .bb-actions-grid { grid-template-columns: 1fr; }
@@ -1101,14 +1128,16 @@ details > summary { list-style-position: inside; }
             );
           }
         }
-        let waitMs;
-        try {
-          waitMs = randomApiDelayMs(random, getDelayRange());
-        } catch {
-          waitMs = randomApiDelayMs(random);
+        if (hooks.skipDelay !== true) {
+          let waitMs;
+          try {
+            waitMs = randomApiDelayMs(random, getDelayRange());
+          } catch {
+            waitMs = randomApiDelayMs(random);
+          }
+          (hooks.onWait ?? onWaitHook)?.(waitMs);
+          await sleepFn(waitMs);
         }
-        (hooks.onWait ?? onWaitHook)?.(waitMs);
-        await sleepFn(waitMs);
         let built;
         try {
           const csrf = parseCookieValue(getCookie(), "bili_jct");
@@ -1189,6 +1218,57 @@ details > summary { list-style-position: inside; }
       });
     }
     return { request };
+  }
+
+  // src/core/ui-prefs.js
+  var THEME_OPTIONS = Object.freeze([
+    { value: "system", label: "跟随系统" },
+    { value: "light", label: "浅色" },
+    { value: "dark", label: "深色" }
+  ]);
+  var THEME_VALUES = Object.freeze(THEME_OPTIONS.map((item) => item.value));
+  var FAB_SIDES = Object.freeze(["left", "right"]);
+  var DEFAULT_IDLE_OPACITY_PERCENT = 22;
+  function normalizeIdleOpacityPercent(value, fallback = DEFAULT_IDLE_OPACITY_PERCENT) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return fallback;
+    return Math.round(Math.min(100, Math.max(0, numeric)));
+  }
+  function resolveTheme(preference, systemPrefersDark = false) {
+    if (preference === "dark") return "dark";
+    if (preference === "light") return "light";
+    return systemPrefersDark ? "dark" : "light";
+  }
+  function loadUiPrefs(storage) {
+    const raw = storage.get(STORAGE_KEYS.UI_PREFS, null);
+    const theme = THEME_VALUES.includes(raw?.theme) ? raw.theme : "system";
+    const rawSide = raw?.fab?.side;
+    const side = FAB_SIDES.includes(rawSide) ? rawSide : "right";
+    const rawTop = raw?.fab?.top;
+    const top = typeof rawTop === "number" && Number.isFinite(rawTop) && rawTop >= 0 ? rawTop : null;
+    const idleOpacityPercent = raw?.fab?.idleOpacityPercent === void 0 ? DEFAULT_IDLE_OPACITY_PERCENT : normalizeIdleOpacityPercent(raw.fab.idleOpacityPercent);
+    return {
+      version: 1,
+      theme,
+      fab: { side, top, idleOpacityPercent }
+    };
+  }
+  function updateUiPrefs(storage, patch = {}) {
+    const current = loadUiPrefs(storage);
+    const next = {
+      version: 1,
+      theme: THEME_VALUES.includes(patch.theme) ? patch.theme : current.theme,
+      fab: {
+        side: FAB_SIDES.includes(patch.fab?.side) ? patch.fab.side : current.fab.side,
+        top: typeof patch.fab?.top === "number" && Number.isFinite(patch.fab.top) && patch.fab.top >= 0 ? patch.fab.top : current.fab.top,
+        idleOpacityPercent: patch.fab && Object.prototype.hasOwnProperty.call(patch.fab, "idleOpacityPercent") ? normalizeIdleOpacityPercent(
+          patch.fab.idleOpacityPercent,
+          current.fab.idleOpacityPercent
+        ) : current.fab.idleOpacityPercent
+      }
+    };
+    storage.set(STORAGE_KEYS.UI_PREFS, next);
+    return next;
   }
 
   // src/core/llm-protocols.js
@@ -2928,6 +3008,7 @@ details > summary { list-style-position: inside; }
         const kind = typeof payload.kind === "string" ? payload.kind : "";
         const params = payload.params && typeof payload.params === "object" ? payload.params : {};
         return executor.request(kind, params, {
+          skipDelay: payload.skipDelay === true,
           onWait(waitMs) {
             hooks.emit?.("waiting", { waitMs });
           },
@@ -3428,13 +3509,19 @@ details > summary { list-style-position: inside; }
       body.appendChild(pane);
     }
     panel.append(header, tablist, body);
-    const fab = h("button", {
-      class: "bb-fab",
-      type: "button",
-      "aria-label": "打开 Bilibili 黑名单工具",
-      "aria-controls": "bb-blacklist-panel",
-      "aria-expanded": "false"
-    }, h("span", { class: "bb-fab__dot", "aria-hidden": "true" }), "黑名单工具");
+    const fab = h(
+      "button",
+      {
+        class: "bb-fab",
+        type: "button",
+        "aria-label": "打开 Bilibili 黑名单工具",
+        "aria-controls": "bb-blacklist-panel",
+        "aria-expanded": "false"
+      },
+      h("span", { class: "bb-fab__dot", "aria-hidden": "true" }),
+      h("span", { class: "bb-fab__label" }, "黑名单工具"),
+      h("span", { class: "bb-fab__glyph", "aria-hidden": "true" }, "黑")
+    );
     panel.id = "bb-blacklist-panel";
     function emitTabChange() {
       for (const listener of listeners) {
@@ -3500,46 +3587,6 @@ details > summary { list-style-position: inside; }
     };
   }
 
-  // src/core/ui-prefs.js
-  var THEME_OPTIONS = Object.freeze([
-    { value: "system", label: "跟随系统" },
-    { value: "light", label: "浅色" },
-    { value: "dark", label: "深色" }
-  ]);
-  var THEME_VALUES = Object.freeze(THEME_OPTIONS.map((item) => item.value));
-  var FAB_SIDES = Object.freeze(["left", "right"]);
-  function resolveTheme(preference, systemPrefersDark = false) {
-    if (preference === "dark") return "dark";
-    if (preference === "light") return "light";
-    return systemPrefersDark ? "dark" : "light";
-  }
-  function loadUiPrefs(storage) {
-    const raw = storage.get(STORAGE_KEYS.UI_PREFS, null);
-    const theme = THEME_VALUES.includes(raw?.theme) ? raw.theme : "system";
-    const rawSide = raw?.fab?.side;
-    const side = FAB_SIDES.includes(rawSide) ? rawSide : "right";
-    const rawTop = raw?.fab?.top;
-    const top = typeof rawTop === "number" && Number.isFinite(rawTop) && rawTop >= 0 ? rawTop : null;
-    return {
-      version: 1,
-      theme,
-      fab: { side, top }
-    };
-  }
-  function updateUiPrefs(storage, patch = {}) {
-    const current = loadUiPrefs(storage);
-    const next = {
-      version: 1,
-      theme: THEME_VALUES.includes(patch.theme) ? patch.theme : current.theme,
-      fab: {
-        side: FAB_SIDES.includes(patch.fab?.side) ? patch.fab.side : current.fab.side,
-        top: typeof patch.fab?.top === "number" && Number.isFinite(patch.fab.top) && patch.fab.top >= 0 ? patch.fab.top : current.fab.top
-      }
-    };
-    storage.set(STORAGE_KEYS.UI_PREFS, next);
-    return next;
-  }
-
   // src/ui/settings-view.js
   function field(id, labelText, control, hintText) {
     return h(
@@ -3561,7 +3608,7 @@ details > summary { list-style-position: inside; }
     }
   }
   function createSettingsView(options) {
-    const { storage, service, modals, toast, themeController } = options;
+    const { storage, service, modals, toast, themeController, applyFabIdleOpacity } = options;
     let state = { version: 2, activeId: null, effort: "off", sources: [] };
     let editingId = null;
     let editingNew = false;
@@ -3581,6 +3628,18 @@ details > summary { list-style-position: inside; }
       themeSelect.appendChild(h("option", { value: item.value, text: item.label }));
     }
     const themeHintEl = h("p", { class: "bb-hint", id: "bb-theme-hint" });
+    const idleOpacityInput = h("input", {
+      type: "range",
+      id: "bb-setting-idle-opacity",
+      min: "0",
+      max: "100",
+      step: "1",
+      "aria-label": "悬浮按钮失去焦点后的不透明度百分比"
+    });
+    const idleOpacityValueEl = h("output", {
+      class: "bb-range-value",
+      for: "bb-setting-idle-opacity"
+    });
     const delayMinInput = h("input", {
       class: "bb-input",
       id: "bb-setting-delay-min",
@@ -3689,7 +3748,17 @@ details > summary { list-style-position: inside; }
         { class: "bb-card" },
         h("h3", { class: "bb-section-title" }, "外观"),
         field("bb-setting-theme", "主题", themeSelect, "支持浅色、深色，或跟随系统外观自动切换。"),
-        themeHintEl
+        themeHintEl,
+        h(
+          "div",
+          { class: "bb-field", style: { marginTop: "12px" } },
+          h("label", { class: "bb-label", for: "bb-setting-idle-opacity" }, "悬浮按钮失去焦点后的不透明度"),
+          h("div", { class: "bb-range-row" }, idleOpacityInput, idleOpacityValueEl),
+          h("p", {
+            class: "bb-hint",
+            text: "0% 完全透明，100% 保持不透明；默认 22%。修改立即生效并保存。"
+          })
+        )
       ),
       h(
         "div",
@@ -3805,6 +3874,17 @@ details > summary { list-style-position: inside; }
       const resolved = themeController?.resolved || (pref === "dark" ? "dark" : "light");
       const prefLabel = THEME_OPTIONS.find((item) => item.value === pref)?.label || pref;
       themeHintEl.textContent = pref === "system" ? `当前：跟随系统（当前系统为${resolved === "dark" ? "深色" : "浅色"}）。` : `当前：${prefLabel}模式。`;
+    }
+    function refreshIdleOpacity() {
+      const value = loadUiPrefs(storage).fab.idleOpacityPercent;
+      idleOpacityInput.value = String(value);
+      idleOpacityValueEl.textContent = `${value}%`;
+    }
+    function onIdleOpacityInput() {
+      const value = Math.min(100, Math.max(0, Math.round(Number(idleOpacityInput.value) || 0)));
+      updateUiPrefs(storage, { fab: { idleOpacityPercent: value } });
+      applyFabIdleOpacity?.(value);
+      idleOpacityValueEl.textContent = `${value}%`;
     }
     function setDelayMessage(message, kind = "hint") {
       delayMessageEl.textContent = message || "";
@@ -4066,6 +4146,7 @@ details > summary { list-style-position: inside; }
     async function refresh() {
       themeSelect.value = themeController?.preference || themeSelect.value || "system";
       updateThemeHint();
+      refreshIdleOpacity();
       refreshDelaySettings();
       const serial = ++refreshSerial;
       try {
@@ -4269,6 +4350,7 @@ details > summary { list-style-position: inside; }
       themeController?.setTheme(themeSelect.value);
       updateThemeHint();
     });
+    idleOpacityInput.addEventListener("input", onIdleOpacityInput);
     saveDelayBtn.addEventListener("click", saveDelaySettings);
     delayMinInput.addEventListener("input", () => {
       setDelayMessage("等待时间有未保存修改；请点击“保存等待时间”。");
@@ -4318,6 +4400,7 @@ details > summary { list-style-position: inside; }
     makeActiveInput.addEventListener("change", markDirty);
     themeSelect.value = themeController?.preference || "system";
     updateThemeHint();
+    refreshIdleOpacity();
     refreshDelaySettings();
     renderEffort();
     updateKeyStatus();
@@ -4375,7 +4458,7 @@ details > summary { list-style-position: inside; }
       h(
         "p",
         { class: "bb-hint" },
-        "确认后，脚本会在 B 站请求前按“设置 → 等待时间”里配置的区间串行等待（最短不低于 0.5 秒），再发送拉黑请求；期间不能关闭此对话框。拉黑后的内容展示与互动限制遵循 B 站黑名单规则，可在 B 站手动解除。"
+        "确认后会立即发送拉黑请求（单 UP 拉黑不随机等待）；只有批量操作才会按“设置 → 等待时间”延时。请求期间不能关闭此对话框。拉黑后的内容展示与互动限制遵循 B 站黑名单规则，可在 B 站手动解除。"
       ),
       progressEl,
       errorEl
@@ -4400,15 +4483,12 @@ details > summary { list-style-position: inside; }
       errorEl.hidden = true;
       progressEl.hidden = false;
       progressEl.className = "bb-progress";
-      progressEl.textContent = "正在进入全局限速队列…";
+      progressEl.textContent = "正在进入全局串行队列，准备发送拉黑请求…";
       try {
         const result = await service.call(
           "bili.request",
-          { kind: "relation.modify", params: { uid: safeUid, act: 5 } },
+          { kind: "relation.modify", params: { uid: safeUid, act: 5 }, skipDelay: true },
           {
-            onWait(waitMs) {
-              progressEl.textContent = `已取得发送许可，将在约 ${(waitMs / 1e3).toFixed(1)} 秒后发送拉黑请求…`;
-            },
             onSend() {
               progressEl.textContent = "正在发送拉黑请求…";
             }
@@ -7145,6 +7225,8 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
   var EDGE_MARGIN = 8;
   var DRAG_THRESHOLD = 5;
   var DEFAULT_BOTTOM_OFFSET = 118;
+  var COMPACT_ZONE = 72;
+  var FALLBACK_PILL_WIDTH = 124;
   function clamp(value, min, max) {
     return Math.min(Math.max(value, min), max);
   }
@@ -7160,16 +7242,26 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
     let idle = true;
     let dragging = false;
     let moved = false;
+    let compact = false;
     let pointerId = null;
     let startX = 0;
     let startY = 0;
-    let startLeft = 0;
-    let startTop = 0;
+    let startCenterX = 0;
+    let startCenterY = 0;
+    let dragCenterX = 0;
+    let dragCenterY = 0;
+    let dragWidth = FALLBACK_PILL_WIDTH;
+    let dragHeight = 42;
     let suppressClick = false;
     let resizeTimer = null;
+    function setCompact(nextCompact) {
+      if (compact === nextCompact) return;
+      compact = Boolean(nextCompact);
+      fab.classList.toggle("bb-fab--compact", compact);
+    }
     function viewportBounds() {
       const rect = fab.getBoundingClientRect();
-      const width = rect.width || 132;
+      const width = rect.width || FALLBACK_PILL_WIDTH;
       const height = rect.height || 42;
       return {
         width,
@@ -7180,6 +7272,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
     }
     function applyDockedPosition(persist = false) {
       if (dragging) return;
+      setCompact(false);
       const bounds = viewportBounds();
       const fallbackTop = Math.max(EDGE_MARGIN, win.innerHeight - DEFAULT_BOTTOM_OFFSET);
       top = clamp(top ?? fallbackTop, EDGE_MARGIN, bounds.maxTop);
@@ -7203,15 +7296,6 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
       fab.classList.toggle("bb-fab--idle", idle);
       if (idle && !dragging) applyDockedPosition(false);
     }
-    function snapAfterDrag() {
-      const rect = fab.getBoundingClientRect();
-      const bounds = viewportBounds();
-      const center = rect.left + rect.width / 2;
-      side = center < win.innerWidth / 2 ? "left" : "right";
-      top = clamp(rect.top, EDGE_MARGIN, bounds.maxTop);
-      fab.classList.remove("bb-fab--docked-left", "bb-fab--docked-right");
-      applyDockedPosition(true);
-    }
     function onPointerDown(event) {
       if (dragging) return;
       if (event.pointerType === "mouse" && event.button !== 0) return;
@@ -7219,11 +7303,16 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
       const rect = fab.getBoundingClientRect();
       dragging = true;
       moved = false;
+      setCompact(false);
       pointerId = event.pointerId;
       startX = event.clientX;
       startY = event.clientY;
-      startLeft = rect.left;
-      startTop = rect.top;
+      dragWidth = rect.width || FALLBACK_PILL_WIDTH;
+      dragHeight = rect.height || 42;
+      startCenterX = rect.left + rect.width / 2;
+      startCenterY = rect.top + rect.height / 2;
+      dragCenterX = startCenterX;
+      dragCenterY = startCenterY;
       try {
         fab.setPointerCapture(event.pointerId);
       } catch {
@@ -7241,17 +7330,29 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
         fab.classList.remove("bb-fab--docked-left", "bb-fab--docked-right", "bb-fab--idle");
       }
       event.preventDefault();
-      const bounds = viewportBounds();
-      const nextLeft = clamp(startLeft + dx, EDGE_MARGIN, bounds.maxLeft);
-      const nextTop = clamp(startTop + dy, EDGE_MARGIN, bounds.maxTop);
-      fab.style.left = `${Math.round(nextLeft)}px`;
-      fab.style.top = `${Math.round(nextTop)}px`;
+      const rawCenterX = startCenterX + dx;
+      const rawCenterY = startCenterY + dy;
+      const nearLeftEdge = rawCenterX - dragWidth / 2 <= COMPACT_ZONE;
+      const nearRightEdge = rawCenterX + dragWidth / 2 >= win.innerWidth - COMPACT_ZONE;
+      setCompact(nearLeftEdge || nearRightEdge);
+      const halfWidth = compact ? dragHeight / 2 : dragWidth / 2;
+      const halfHeight = dragHeight / 2;
+      const minCenterX = EDGE_MARGIN + halfWidth;
+      const maxCenterX = Math.max(minCenterX, win.innerWidth - EDGE_MARGIN - halfWidth);
+      const minCenterY = EDGE_MARGIN + halfHeight;
+      const maxCenterY = Math.max(minCenterY, win.innerHeight - EDGE_MARGIN - halfHeight);
+      dragCenterX = clamp(rawCenterX, minCenterX, maxCenterX);
+      dragCenterY = clamp(rawCenterY, minCenterY, maxCenterY);
+      fab.style.left = `${Math.round(dragCenterX - halfWidth)}px`;
+      fab.style.top = `${Math.round(dragCenterY - halfHeight)}px`;
       fab.style.right = "auto";
       fab.style.bottom = "auto";
     }
     function finishPointer(event, cancelled = false) {
       if (!dragging || event.pointerId !== pointerId) return;
       const didMove = moved;
+      const finalCenterX = dragCenterX;
+      const finalCenterY = dragCenterY;
       dragging = false;
       moved = false;
       try {
@@ -7260,12 +7361,16 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
       }
       pointerId = null;
       fab.classList.remove("bb-fab--dragging");
+      setCompact(false);
       if (didMove) {
         suppressClick = true;
         setTimeout(() => {
           suppressClick = false;
         }, 0);
-        snapAfterDrag();
+        side = finalCenterX < win.innerWidth / 2 ? "left" : "right";
+        const maxTop = Math.max(EDGE_MARGIN, win.innerHeight - dragHeight - EDGE_MARGIN);
+        top = clamp(finalCenterY - dragHeight / 2, EDGE_MARGIN, maxTop);
+        applyDockedPosition(true);
         try {
           fab.blur();
         } catch {
@@ -7350,6 +7455,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
     return {
       getIdle: () => idle,
       getSide: () => side,
+      isCompact: () => compact,
       destroy() {
         fab.removeEventListener("pointerdown", onPointerDown);
         fab.removeEventListener("pointermove", onPointerMove);
@@ -7438,6 +7544,12 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
     const { host, shadowRoot } = createRootHost();
     const storage = createGMStorage();
     const knownBlocked = loadKnownBlocked(storage);
+    const applyFabIdleOpacity = (percent = loadUiPrefs(storage).fab.idleOpacityPercent) => {
+      const numeric = Number(percent);
+      const clamped = Number.isFinite(numeric) ? Math.min(100, Math.max(0, numeric)) : 22;
+      host.style.setProperty("--fab-idle-opacity", String(clamped / 100));
+    };
+    applyFabIdleOpacity();
     const themeController = createThemeController({
       storage,
       host,
@@ -7480,7 +7592,8 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
       service: secureService,
       modals,
       toast,
-      themeController
+      themeController,
+      applyFabIdleOpacity
     });
     shell.panes.settings.appendChild(settingsView.element);
     let scanner = null;

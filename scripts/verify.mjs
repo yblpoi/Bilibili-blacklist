@@ -26,7 +26,8 @@ async function exists(relative) {
 
 const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const constants = await readFile(path.join(root, 'src/core/constants.js'), 'utf8');
-const skillDir = 'skills/bilibili-video-category-analysis';
+const promptFile = 'src/prompts/bilibili-video-category-analysis.prompt.md';
+const schemaFile = 'src/prompts/bilibili-video-category-analysis.schema.json';
 const built = path.join(root, 'dist/bilibili-blacklist.user.js');
 
 await check('required repository files exist', async () => {
@@ -38,10 +39,11 @@ await check('required repository files exist', async () => {
     'package-lock.json',
     'docs/PLAN.md',
     'docs/ARCHITECTURE.md',
-    `${skillDir}/SKILL.md`,
-    `${skillDir}/prompt.md`,
-    `${skillDir}/output.schema.json`,
-    `${skillDir}/scripts/reproduce.mjs`,
+    'docs/SKILL.md',
+    'docs/LIMITATIONS.md',
+    'docs/README.md',
+    promptFile,
+    schemaFile,
     'src/generated/skill-assets.js',
     'dist/bilibili-blacklist.user.js',
   ]) {
@@ -76,8 +78,8 @@ await check('version is consistent across package, constants and built userscrip
   assert(!dist.includes('清理模块将在后续功能迭代启用'), 'placeholder text leaked into dist');
 });
 
-await check('generated skill assets are in sync with prompt and schema', async () => {
-  const promptTemplate = await readFile(path.join(root, skillDir, 'prompt.md'), 'utf8');
+await check('generated prompt assets are in sync with built-in prompt and schema', async () => {
+  const promptTemplate = await readFile(path.join(root, promptFile), 'utf8');
   const version = /ANALYSIS_SPEC_VERSION = '([^']+)'/.exec(constants)?.[1];
   assert(version, 'ANALYSIS_SPEC_VERSION missing');
   const prompt = promptTemplate.replaceAll('{{SKILL_VERSION}}', version).trim();
@@ -85,19 +87,27 @@ await check('generated skill assets are in sync with prompt and schema', async (
   const generated = await readFile(path.join(root, 'src/generated/skill-assets.js'), 'utf8');
   assert(generated.includes(JSON.stringify(promptSha)), 'generated prompt SHA-256 is stale; run npm run generate:skill');
   assert(!prompt.includes('{{SKILL_VERSION}}'), 'prompt version placeholder was not replaced');
-  const schema = JSON.parse(await readFile(path.join(root, skillDir, 'output.schema.json'), 'utf8'));
+  const schema = JSON.parse(await readFile(path.join(root, schemaFile), 'utf8'));
   assert(schema.additionalProperties === false, 'output schema must disallow extra top-level fields');
   assert(schema.properties.keywords.maxItems === 20, 'keyword maxItems should be 20');
-  const skill = await readFile(path.join(root, skillDir, 'SKILL.md'), 'utf8');
-  assert(skill.startsWith('---\nname: bilibili-video-category-analysis\n'), 'SKILL.md frontmatter missing');
-  assert(skill.includes(`版本：\`${version}\``), 'SKILL.md version is out of sync');
+  const skill = await readFile(path.join(root, 'docs/SKILL.md'), 'utf8');
+  assert(skill.includes('内置在用户脚本中'), 'docs/SKILL.md should explain the built-in prompt');
+  assert(skill.includes(`当前分析规范版本：\`${version}\``), 'docs/SKILL.md version is out of sync');
+  assert(!skill.includes('reproduce.mjs'), 'docs/SKILL.md must not instruct users to run a local skill script');
+});
+
+await check('license is AGPL-3.0-only in package and LICENSE file', async () => {
+  assert(pkg.license === 'AGPL-3.0-only', 'package.json license should be AGPL-3.0-only');
+  const license = await readFile(path.join(root, 'LICENSE'), 'utf8');
+  assert(license.includes('GNU AFFERO GENERAL PUBLIC LICENSE'), 'LICENSE does not contain AGPL text');
+  assert(license.includes('Version 3, 19 November 2007'), 'LICENSE is not AGPL version 3');
 });
 
 await check('root directory has no ad-hoc temporary files', async () => {
   const allowed = new Set([
     '.git', '.gitattributes', '.gitignore', '.tmp', 'LICENSE', 'README.md',
     'dist', 'docs', 'node_modules', 'package-lock.json', 'package.json',
-    'scripts', 'skills', 'src', 'tests',
+    'scripts', 'src', 'tests',
   ]);
   const entries = await readdir(root, { withFileTypes: true });
   const unexpected = entries
@@ -134,4 +144,3 @@ if (failures.length > 0) {
   console.log(`verify ok (${checks.length} checks, ${pkg.name}@${pkg.version})`);
   for (const name of checks) console.log(`  ✓ ${name}`);
 }
-
