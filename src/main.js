@@ -1,0 +1,229 @@
+import {
+  APP_CSS,
+} from './ui/styles.js';
+import {
+  createGMStorage,
+} from './core/storage.js';
+import {
+  createVault,
+} from './core/vault.js';
+import {
+  createIdbKeyStore,
+} from './core/idb-key-store.js';
+import {
+  createBiliExecutor,
+} from './core/executor.js';
+import {
+  createVaultFrameClient,
+  installVaultFrameHandler,
+  isVaultBridgeLocation,
+} from './core/rpc.js';
+import {
+  createSecureService,
+  createVaultService,
+} from './core/vault-service.js';
+import {
+  loadKnownBlocked,
+  rememberBlocked,
+} from './core/state.js';
+import {
+  getPageKind,
+  isMainPageKind,
+} from './core/routes.js';
+import {
+  createModalController,
+} from './ui/modal.js';
+import {
+  createToastController,
+} from './ui/toast.js';
+import {
+  createAppShell,
+} from './ui/shell.js';
+import {
+  createSettingsView,
+} from './ui/settings-view.js';
+import {
+  openSingleBlockDialog,
+} from './ui/block-action.js';
+import {
+  createCardScanner,
+} from './ui/card-buttons.js';
+import {
+  h,
+} from './ui/dom.js';
+
+const BOOT_FLAG = '__bbBlacklistBootedV1__';
+const ROOT_ID = 'bb-blacklist-root';
+
+function domReady() {
+  if (document.readyState !== 'loading') return Promise.resolve();
+  return new Promise((resolve) => {
+    document.addEventListener('DOMContentLoaded', resolve, { once: true });
+  });
+}
+
+function silenceVaultFrame() {
+  try {
+    if (!document.documentElement) return;
+    const head = document.createElement('head');
+    const body = document.createElement('body');
+    document.documentElement.replaceChildren(head, body);
+    document.documentElement.style.display = 'none';
+  } catch {
+    // The vault bridge does not depend on the DOM after install.
+  }
+}
+
+function setupVaultFrame() {
+  const storage = createGMStorage();
+  const keyStore = createIdbKeyStore();
+  const vault = createVault({ storage, keyStore });
+  const executor = createBiliExecutor();
+  const service = createVaultService({ vault, storage, executor });
+
+  installVaultFrameHandler({
+    win: window,
+    doc: document,
+    location: window.location,
+    handleRequest: (action, payload, hooks) => service.handle(action, payload, hooks),
+  });
+
+  try {
+    window.stop();
+  } catch {
+    // window.stop is a best-effort optimization for the hidden vault page.
+  }
+  silenceVaultFrame();
+  document.addEventListener('readystatechange', silenceVaultFrame, { once: false });
+  setTimeout(silenceVaultFrame, 0);
+}
+
+function createRootHost() {
+  const host = document.createElement('div');
+  host.id = ROOT_ID;
+  Object.assign(host.style, {
+    all: 'initial',
+  });
+  document.body.appendChild(host);
+  const shadowRoot = host.attachShadow({ mode: 'open' });
+  const style = document.createElement('style');
+  style.setAttribute('data-bb-style', 'main');
+  style.textContent = APP_CSS;
+  shadowRoot.appendChild(style);
+  return { host, shadowRoot };
+}
+
+function createPlaceholder(title, description) {
+  return h(
+    'div',
+    { class: 'bb-stack' },
+    h('h3', { class: 'bb-section-title' }, title),
+    h('div', { class: 'bb-banner' }, description),
+  );
+}
+
+function mountMainPage(kind) {
+  if (document.getElementById(ROOT_ID)) return;
+  const { shadowRoot } = createRootHost();
+  const storage = createGMStorage();
+  const knownBlocked = loadKnownBlocked(storage);
+
+  let rpcClient = null;
+  let secureService;
+  if (kind === 'home') {
+    const keyStore = createIdbKeyStore();
+    const vault = createVault({ storage, keyStore });
+    const executor = createBiliExecutor();
+    const localHandler = createVaultService({ vault, storage, executor });
+    secureService = createSecureService({ localHandler });
+  } else {
+    rpcClient = createVaultFrameClient({ doc: document, win: window });
+    secureService = createSecureService({ rpcClient });
+  }
+
+  const modals = createModalController(shadowRoot, document);
+  const toast = createToastController(shadowRoot);
+  const shell = createAppShell(shadowRoot, { doc: document });
+  const settingsView = createSettingsView({
+    storage,
+    service: secureService,
+    modals,
+    toast,
+  });
+  shell.panes.settings.appendChild(settingsView.element);
+  shell.panes.ai.appendChild(
+    createPlaceholder(
+      'AI 分析',
+      'AI 分析模块将在下一个功能迭代启用；当前版本已支持单 UP 主确认拉黑与模型设置。',
+    ),
+  );
+  shell.panes.keywords.appendChild(
+    createPlaceholder(
+      '关键词',
+      '关键词列表将在 AI 分析模块接入后启用。',
+    ),
+  );
+  shell.panes.cleanup.appendChild(
+    createPlaceholder(
+      '整理黑名单',
+      '已注销账号扫描与清理模块将在后续功能迭代启用。',
+    ),
+  );
+
+  let scanner = null;
+  if (kind === 'home' || kind === 'search') {
+    scanner = createCardScanner({
+      doc: document,
+      isKnownBlocked: (uid) => knownBlocked.has(String(uid)),
+      onBlock(info) {
+        openSingleBlockDialog({
+          uid: info.uid,
+          name: info.name,
+          href: info.href,
+          isKnownBlocked: knownBlocked.has(String(info.uid)),
+          service: secureService,
+          modals,
+          toast,
+          onBlocked(blocked) {
+            rememberBlocked(storage, blocked.uid);
+            knownBlocked.add(String(blocked.uid));
+            scanner?.markBlocked(blocked.uid);
+          },
+        });
+      },
+    });
+    scanner.start();
+  }
+
+  shell.onTabChange((tabId) => {
+    if (tabId === 'settings') void settingsView.refreshVaultStatus();
+  });
+
+  window.addEventListener('pagehide', () => {
+    scanner?.destroy();
+    rpcClient?.destroy();
+  }, { once: true });
+}
+
+async function boot() {
+  if (globalThis[BOOT_FLAG]) return;
+  globalThis[BOOT_FLAG] = true;
+
+  // The hidden iframe lives at www.bilibili.com and hosts the encrypted vault,
+  // LLM requests and the Bilibili rate-limit lock for other subdomains.
+  if (isVaultBridgeLocation(window.location)) {
+    setupVaultFrame();
+    return;
+  }
+
+  if (window.top !== window.self) return;
+  const kind = getPageKind(window.location);
+  if (!isMainPageKind(kind)) return;
+  await domReady();
+  mountMainPage(kind);
+}
+
+void boot().catch((error) => {
+  console.warn('[Bilibili 黑名单] 初始化失败：', error?.name || 'Error');
+});
+
