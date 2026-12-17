@@ -252,6 +252,8 @@ select option { background: var(--bg-elevated); color: var(--text); }
 
 .bb-card { margin: 10px 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated); }
 .bb-card--soft { background: var(--bg-soft); }
+.bb-editor-card { transition: border-color .2s ease, box-shadow .2s ease; }
+.bb-editor-card--pulse { border-color: var(--blue); box-shadow: 0 0 0 3px var(--focus-ring); }
 .bb-banner { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--info-border); border-radius: 10px; background: var(--info-bg); color: var(--info-text); font-size: 12px; line-height: 1.6; }
 .bb-banner--warn { border-color: var(--warn-border); background: var(--warn-soft); color: var(--warn); }
 .bb-banner--error { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger-text); }
@@ -354,4 +356,3 @@ details > summary { list-style-position: inside; }
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
 `;
-

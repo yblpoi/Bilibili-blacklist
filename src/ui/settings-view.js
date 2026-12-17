@@ -61,6 +61,7 @@ export function createSettingsView(options) {
   let busyKind = null;
   let refreshSerial = 0;
   let loadedProtocol = 'openai-chat';
+  let editorPulseTimer = null;
 
   const themeSelect = h('select', {
     class: 'bb-select',
@@ -176,7 +177,7 @@ export function createSettingsView(options) {
     ),
     h(
       'div',
-      { class: 'bb-card' },
+      { class: 'bb-card bb-editor-card' },
       editorTitleEl,
       h(
         'div',
@@ -231,6 +232,7 @@ export function createSettingsView(options) {
       '安全说明：每个来源的 API Key 都只以 AES-256-GCM 密文保存在对应条目中，设备密钥是本机 www.bilibili.com 源 IndexedDB 里不可导出的 WebCrypto 密钥。自动解锁可避免每次输入主密码，但不能防御已控制浏览器、扩展或 B 站同源脚本执行环境的攻击者。',
     ),
   );
+  const editorCard = root.querySelector('.bb-editor-card');
 
   function getEditingSource() {
     if (!editingId) return null;
@@ -326,6 +328,41 @@ export function createSettingsView(options) {
     updateEditorButtons();
   }
 
+  function revealEditor(options = {}) {
+    if (!editorCard) return;
+    editorCard.classList.remove('bb-editor-card--pulse');
+    // Reading offsetWidth restarts the highlight even when clicked repeatedly.
+    void editorCard.offsetWidth;
+    editorCard.classList.add('bb-editor-card--pulse');
+    if (editorPulseTimer) clearTimeout(editorPulseTimer);
+    editorPulseTimer = setTimeout(() => {
+      editorCard.classList.remove('bb-editor-card--pulse');
+      editorPulseTimer = null;
+    }, 1100);
+    // Scroll the panel body directly (not scrollIntoView) so the reveal is
+    // immediate and reliable even in background tabs or shadow DOM.
+    const scroller = editorCard.closest('.bb-panel__body');
+    if (scroller) {
+      const scrollerRect = scroller.getBoundingClientRect();
+      const editorRect = editorCard.getBoundingClientRect();
+      const nextTop = scroller.scrollTop + (editorRect.top - scrollerRect.top) - 8;
+      scroller.scrollTop = Math.max(0, nextTop);
+    } else {
+      try {
+        editorCard.scrollIntoView({ block: 'start' });
+      } catch {
+        // Best-effort fallback for non-standard environments.
+      }
+    }
+    if (options.focus) {
+      try {
+        nameInput.focus({ preventScroll: true });
+      } catch {
+        nameInput.focus();
+      }
+    }
+  }
+
   function loadEditorForSource(source, options = {}) {
     editingId = source.id;
     editingNew = false;
@@ -344,7 +381,7 @@ export function createSettingsView(options) {
     updateKeyStatus();
     setEditorMessage('');
     updateEditorButtons();
-    if (options.focus) nameInput.focus();
+    if (options.focus) revealEditor({ focus: true });
   }
 
   function startNewEditor(options = {}) {
@@ -367,7 +404,7 @@ export function createSettingsView(options) {
     updateKeyStatus();
     setEditorMessage('');
     updateEditorButtons();
-    if (options.focus) nameInput.focus();
+    if (options.focus) revealEditor({ focus: true });
   }
 
   function loadDefaultEditor() {
@@ -382,6 +419,25 @@ export function createSettingsView(options) {
       : 'off';
     const label = EFFORT_LEVELS.find((item) => item.value === effortSelect.value)?.label || '';
     setEffortMessage(`当前：${label}`, 'hint');
+  }
+
+  function confirmDiscardAndEdit(source) {
+    const cancelBtn = button('继续编辑', { kind: 'ghost', autofocus: true });
+    const discardBtn = button('放弃修改并编辑', { kind: 'danger' });
+    const modal = modals.open({
+      title: '放弃未保存的修改？',
+      content: [
+        h('p', { text: `当前来源有未保存修改。放弃这些修改并编辑「${source.name}」？` }),
+        h('p', { class: 'bb-hint', text: '放弃后输入框会恢复为已保存的内容；不会影响任何 B 站操作。' }),
+      ],
+      buttons: [cancelBtn, discardBtn],
+    });
+    cancelBtn.addEventListener('click', () => modal.close());
+    discardBtn.addEventListener('click', () => {
+      modal.close();
+      loadEditorForSource(source, { focus: true });
+      setEditorMessage('已放弃未保存修改，正在编辑所选来源。', 'hint');
+    });
   }
 
   function renderSources() {
@@ -413,13 +469,20 @@ export function createSettingsView(options) {
         event.preventDefault();
         event.stopPropagation();
         if (busy) return;
+        const current = state.sources.find((item) => item.id === source.id);
+        if (!current) return;
         if (dirty) {
-          setEditorMessage('当前来源有未保存修改，请先点击“保存来源”或“取消编辑”。', 'error');
-          toast.show('请先保存或取消当前编辑', { type: 'warning' });
+          if (editingId === current.id) {
+            // Clicking Edit for the source already open should still respond:
+            // reveal the editor, focus the name field and explain the state.
+            setEditorMessage('正在编辑这个来源；修改后请点击“保存来源”。未保存修改不会被覆盖。', 'hint');
+            revealEditor({ focus: true });
+            return;
+          }
+          confirmDiscardAndEdit(current);
           return;
         }
-        const current = state.sources.find((item) => item.id === source.id);
-        if (current) loadEditorForSource(current);
+        loadEditorForSource(current, { focus: true });
       });
       const meta = `${protocolLabel(source.protocol)} · ${source.model} · ${sourceHost(source)}`;
       sourceListEl.appendChild(
@@ -664,6 +727,7 @@ export function createSettingsView(options) {
     if (busy) return;
     if (dirty) {
       setEditorMessage('当前来源有未保存修改，请先点击“保存来源”或“取消编辑”。', 'error');
+      revealEditor({ focus: true });
       toast.show('请先保存或取消当前编辑', { type: 'warning' });
       return;
     }

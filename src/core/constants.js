@@ -1,5 +1,5 @@
 export const APP_NAME = 'Bilibili 黑名单工具';
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.1.2';
 export const ANALYSIS_SPEC_VERSION = '1.0.0';
 
 export const STORAGE_KEYS = Object.freeze({
