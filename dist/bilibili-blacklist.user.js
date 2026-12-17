@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bilibili 黑名单工具
 // @namespace    https://bb-blacklist.local/
-// @version      1.3.0
+// @version      1.3.1
 // @description  首页/搜索页确认拉黑 UP 主、AI 类别分析与可复现 Skill、清理已注销黑名单账号
 // @author       Bilibili Blacklist contributors
 // @license      MIT
@@ -4065,8 +4065,8 @@ details > summary { list-style-position: inside; }
       const modal = modals.open({
         title: "放弃未保存的修改？",
         content: [
-          h("p", { text: `当前来源有未保存修改。放弃这些修改并编辑「${source.name}」？` }),
-          h("p", { class: "bb-hint", text: "放弃后输入框会恢复为已保存的内容；不会影响任何 B 站操作。" })
+          h("p", { text: `放弃未保存修改，并编辑「${source.name}」？` }),
+          h("p", { class: "bb-hint", text: "输入框会恢复为已保存内容。" })
         ],
         buttons: [cancelBtn, discardBtn]
       });
@@ -4296,8 +4296,8 @@ details > summary { list-style-position: inside; }
       const modal = modals.open({
         title: `删除 LLM 来源「${source.name}」？`,
         content: [
-          h("p", { text: "将删除该来源的协议、Base URL、模型 ID 与加密 API Key。若它是当前使用来源，会自动切换到其他来源或清空选择。" }),
-          h("p", { class: "bb-hint", text: "该操作只影响本脚本的模型配置，不会改动 B 站账号、黑名单或关键词。" })
+          h("p", { text: "将删除该来源的配置与加密 API Key；若为当前来源，会自动切换。" }),
+          h("p", { class: "bb-hint", text: "仅影响本脚本的模型配置。" })
         ],
         buttons: [cancelBtn, confirmBtn]
       });
@@ -4454,11 +4454,11 @@ details > summary { list-style-position: inside; }
           }, safeHref)
         )
       ),
-      isKnownBlocked ? h("div", { class: "bb-banner bb-banner--warn" }, "本地记录显示你之前已拉黑该 UP 主；如果已在 B 站解除拉黑，可以再次拉黑。") : null,
+      isKnownBlocked ? h("div", { class: "bb-banner bb-banner--warn" }, "你之前已拉黑过该 UP 主；如已在 B 站解除，可再次拉黑。") : null,
       h(
         "p",
         { class: "bb-hint" },
-        "确认后会立即发送拉黑请求（单 UP 拉黑不随机等待）；只有批量操作才会按“设置 → 等待时间”延时。请求期间不能关闭此对话框。拉黑后的内容展示与互动限制遵循 B 站黑名单规则，可在 B 站手动解除。"
+        "确认后立即发送，不会随机等待；批量操作才会延时。拉黑后可在 B 站手动解除。"
       ),
       progressEl,
       errorEl
@@ -5036,7 +5036,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
     let detail = stageText;
     if (!detail) {
       if (runningItem) detail = `正在处理「${runningItem.name}」（UID ${runningItem.uid}）…`;
-      else if (summary.pending > 0) detail = `还有 ${summary.pending} 位等待处理；每个请求前会按设置的等待时间等待。`;
+      else if (summary.pending > 0) detail = `剩余 ${summary.pending} 位等待处理…`;
       else detail = "正在整理结果…";
     }
     return {
@@ -5092,7 +5092,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
       h(
         "div",
         { class: "bb-banner bb-banner--warn", style: { marginTop: "10px" } },
-        "只需现在确认一次；之后不会为每个人再弹窗。每个请求前会按“设置 → 等待时间”中配置的区间随机等待（最低 0.5 秒），任意时刻最多 1 个请求。执行中可停止，停止会在当前请求完成后生效。"
+        "只需确认一次；逐个按设置的等待时间发送，可随时停止（当前请求完成后生效）。"
       ),
       progressBox
     );
@@ -5149,7 +5149,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
             )
           );
         }
-        lines.push(h("p", { class: "bb-hint", text: "以下项目未成功（失败项不会自动重试）：" }), failedList);
+        lines.push(h("p", { class: "bb-hint", text: "未成功（不会自动重试）：" }), failedList);
       }
       replaceChildren(progressBox, ...lines);
       const closeBtn = button("关闭", { kind: "primary" });
@@ -5641,8 +5641,8 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
       const modal = modals.open({
         title: "清除当前分析结果？",
         content: [
-          h("p", { text: "将删除当前的特征摘要、标题特征与候选 UP 主列表。关键词列表、LLM 来源、思考强度与未完成批量队列会保留。" }),
-          h("p", { class: "bb-hint", text: "该操作只清除本机脚本保存的分析结果，不会改动 B 站黑名单，也不会撤销已经完成的拉黑。" })
+          h("p", { text: "将清除当前分析摘要与候选列表；关键词、LLM 设置和未完成队列会保留。" }),
+          h("p", { class: "bb-hint", text: "不会改动 B 站黑名单或已完成的拉黑。" })
         ],
         buttons: [cancelBtn, confirmBtn]
       });
@@ -5875,7 +5875,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
       const content = h(
         "div",
         null,
-        h("p", null, "即将把以下内容发送给 LLM 进行分析："),
+        h("p", null, "将发送以下内容给 AI："),
         h(
           "dl",
           { class: "bb-kv" },
@@ -5894,13 +5894,13 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
           h("dt", null, "类别描述"),
           h("dd", null, description)
         ),
-        h("p", { class: "bb-hint", style: { marginTop: "9px" } }, "样片预览（前 3 个）："),
+        h("p", { class: "bb-hint", style: { marginTop: "9px" } }, "样片预览："),
         previewList,
         previewMore,
         h(
           "div",
           { class: "bb-banner bb-banner--warn", style: { marginTop: "8px" } },
-          "确认后才会向上述 LLM 服务发送类别描述和样片的标题、UP 名、UID。不会发送 Cookie、CSRF、登录凭证或账号 UID；不会自动拉黑任何 UP 主。"
+          "将发送类别描述与样片信息（标题、UP 名、UID）；不会发送 Cookie、CSRF 或账号 UID，不会自动拉黑。"
         ),
         progressEl,
         errorEl
@@ -6462,7 +6462,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
     let detail = stageText;
     if (!detail) {
       if (runningItem) detail = `正在处理 UID ${runningItem.uid}…`;
-      else if (summary.pending > 0) detail = `还有 ${summary.pending} 位等待清理；每个请求前会按设置的等待时间等待。`;
+      else if (summary.pending > 0) detail = `剩余 ${summary.pending} 位等待清理…`;
       else detail = "正在整理结果…";
     }
     return {
@@ -6518,7 +6518,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
       h(
         "div",
         { class: "bb-banner bb-banner--warn", style: { marginTop: "10px" } },
-        "确认后才会发送取消拉黑请求；只需现在确认一次，不会逐个弹窗。每个请求前会按“设置 → 等待时间”中配置的区间随机等待（最低 0.5 秒），任意时刻最多 1 个请求。清理在 B 站侧不可恢复；执行中可停止，停止在当前请求完成后生效。"
+        "只需确认一次；逐个按设置的等待时间取消拉黑，可停止。清理后不可恢复。"
       ),
       progressBox
     );
@@ -6574,7 +6574,7 @@ html[data-bb-theme="dark"] .bb-row-block:focus-visible {
             )
           );
         }
-        lines.push(h("p", { class: "bb-hint", text: "以下项目未成功（失败项不会自动重试）：" }), failedList);
+        lines.push(h("p", { class: "bb-hint", text: "未成功（不会自动重试）：" }), failedList);
       }
       replaceChildren(progressBox, ...lines);
       modal.setContent(progressBox);

@@ -452,8 +452,8 @@ export function createAiView(options) {
     const modal = modals.open({
       title: '清除当前分析结果？',
       content: [
-        h('p', { text: '将删除当前的特征摘要、标题特征与候选 UP 主列表。关键词列表、LLM 来源、思考强度与未完成批量队列会保留。' }),
-        h('p', { class: 'bb-hint', text: '该操作只清除本机脚本保存的分析结果，不会改动 B 站黑名单，也不会撤销已经完成的拉黑。' }),
+        h('p', { text: '将清除当前分析摘要与候选列表；关键词、LLM 设置和未完成队列会保留。' }),
+        h('p', { class: 'bb-hint', text: '不会改动 B 站黑名单或已完成的拉黑。' }),
       ],
       buttons: [cancelBtn, confirmBtn],
     });
@@ -712,7 +712,7 @@ export function createAiView(options) {
     const content = h(
       'div',
       null,
-      h('p', null, '即将把以下内容发送给 LLM 进行分析：'),
+      h('p', null, '将发送以下内容给 AI：'),
       h(
         'dl',
         { class: 'bb-kv' },
@@ -731,11 +731,11 @@ export function createAiView(options) {
         h('dt', null, '类别描述'),
         h('dd', null, description),
       ),
-      h('p', { class: 'bb-hint', style: { marginTop: '9px' } }, '样片预览（前 3 个）：'),
+      h('p', { class: 'bb-hint', style: { marginTop: '9px' } }, '样片预览：'),
       previewList,
       previewMore,
       h('div', { class: 'bb-banner bb-banner--warn', style: { marginTop: '8px' } },
-        '确认后才会向上述 LLM 服务发送类别描述和样片的标题、UP 名、UID。不会发送 Cookie、CSRF、登录凭证或账号 UID；不会自动拉黑任何 UP 主。',
+        '将发送类别描述与样片信息（标题、UP 名、UID）；不会发送 Cookie、CSRF 或账号 UID，不会自动拉黑。',
       ),
       progressEl,
       errorEl,

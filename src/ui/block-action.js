@@ -53,10 +53,10 @@ export function openSingleBlockDialog(options) {
       ),
     ),
     isKnownBlocked
-      ? h('div', { class: 'bb-banner bb-banner--warn' }, '本地记录显示你之前已拉黑该 UP 主；如果已在 B 站解除拉黑，可以再次拉黑。')
+      ? h('div', { class: 'bb-banner bb-banner--warn' }, '你之前已拉黑过该 UP 主；如已在 B 站解除，可再次拉黑。')
       : null,
     h('p', { class: 'bb-hint' },
-      '确认后会立即发送拉黑请求（单 UP 拉黑不随机等待）；只有批量操作才会按“设置 → 等待时间”延时。请求期间不能关闭此对话框。拉黑后的内容展示与互动限制遵循 B 站黑名单规则，可在 B 站手动解除。',
+      '确认后立即发送，不会随机等待；批量操作才会延时。拉黑后可在 B 站手动解除。',
     ),
     progressEl,
     errorEl,

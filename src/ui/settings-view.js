@@ -547,8 +547,8 @@ export function createSettingsView(options) {
     const modal = modals.open({
       title: '放弃未保存的修改？',
       content: [
-        h('p', { text: `当前来源有未保存修改。放弃这些修改并编辑「${source.name}」？` }),
-        h('p', { class: 'bb-hint', text: '放弃后输入框会恢复为已保存的内容；不会影响任何 B 站操作。' }),
+        h('p', { text: `放弃未保存修改，并编辑「${source.name}」？` }),
+        h('p', { class: 'bb-hint', text: '输入框会恢复为已保存内容。' }),
       ],
       buttons: [cancelBtn, discardBtn],
     });
@@ -789,8 +789,8 @@ export function createSettingsView(options) {
     const modal = modals.open({
       title: `删除 LLM 来源「${source.name}」？`,
       content: [
-        h('p', { text: '将删除该来源的协议、Base URL、模型 ID 与加密 API Key。若它是当前使用来源，会自动切换到其他来源或清空选择。' }),
-        h('p', { class: 'bb-hint', text: '该操作只影响本脚本的模型配置，不会改动 B 站账号、黑名单或关键词。' }),
+        h('p', { text: '将删除该来源的配置与加密 API Key；若为当前来源，会自动切换。' }),
+        h('p', { class: 'bb-hint', text: '仅影响本脚本的模型配置。' }),
       ],
       buttons: [cancelBtn, confirmBtn],
     });
