@@ -1,0 +1,17 @@
+{
+  "name": "bilibili-blacklist-userscript",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Bilibili UP 主拉黑、AI 类别分析与已注销黑名单清理的 ScriptCat 用户脚本",
+  "scripts": {
+    "generate:skill": "node scripts/generate-skill-assets.mjs",
+    "build": "node scripts/generate-skill-assets.mjs && node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "verify": "node scripts/verify.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
+
