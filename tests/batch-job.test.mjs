@@ -6,6 +6,7 @@ import {
   loadBatchJob,
   normalizeBatchItems,
   pendingBatchItems,
+  recoverInterruptedBatchJob,
   runBatchJob,
   saveBatchJob,
   summarizeBatchJob,
@@ -144,3 +145,15 @@ test('save/clear batch job round-trips', () => {
   assert.equal(loadBatchJob(storage), null);
 });
 
+test('interrupted running item returns to pending on recovery', () => {
+  const job = createBatchJob({ items, now: () => 1000 });
+  job.status = 'running';
+  job.items[0].status = 'success';
+  job.items[1].status = 'running';
+  const recovered = recoverInterruptedBatchJob(job);
+  assert.equal(recovered.changed, true);
+  assert.equal(job.status, 'paused');
+  assert.equal(job.items[0].status, 'success');
+  assert.equal(job.items[1].status, 'pending');
+  assert.equal(recoverInterruptedBatchJob({ ...job, status: 'done' }).changed, false);
+});

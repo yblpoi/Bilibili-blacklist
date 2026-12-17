@@ -4390,6 +4390,7 @@ button { -webkit-tap-highlight-color: transparent; }
     });
     settingsLink.addEventListener("click", () => onOpenSettings?.());
     function renderPendingBanner() {
+      if (batchDialogOpen) return;
       pendingJob = loadBatchJob(storage);
       if (pendingJob) {
         const recovered = recoverInterruptedBatchJob(pendingJob);
@@ -6116,10 +6117,6 @@ button { -webkit-tap-highlight-color: transparent; }
       else if (tabId === "keywords") keywordsView.refresh();
       else if (tabId === "cleanup") cleanupView.refresh();
     });
-    window.addEventListener("pagehide", () => {
-      scanner?.destroy();
-      rpcClient?.destroy();
-    }, { once: true });
   }
   async function boot() {
     if (globalThis[BOOT_FLAG]) return;

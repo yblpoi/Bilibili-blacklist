@@ -346,6 +346,8 @@ export function createAiView(options) {
   settingsLink.addEventListener('click', () => onOpenSettings?.());
 
   function renderPendingBanner() {
+    // Never recover/overwrite a job that is actively running in this modal.
+    if (batchDialogOpen) return;
     pendingJob = loadBatchJob(storage);
     if (pendingJob) {
       const recovered = recoverInterruptedBatchJob(pendingJob);

@@ -3,7 +3,6 @@ import {
   STORAGE_KEYS,
 } from './constants.js';
 import {
-  BiliApiError,
   describeBiliError,
   isRiskControlCode,
   normalizeUid,
@@ -433,4 +432,3 @@ export async function runCleanupRemoval(options = {}) {
   onUpdate(run);
   return run;
 }
-

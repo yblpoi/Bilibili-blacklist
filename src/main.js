@@ -250,10 +250,6 @@ function mountMainPage(kind) {
     else if (tabId === 'cleanup') cleanupView.refresh();
   });
 
-  window.addEventListener('pagehide', () => {
-    scanner?.destroy();
-    rpcClient?.destroy();
-  }, { once: true });
 }
 
 async function boot() {

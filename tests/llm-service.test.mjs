@@ -5,6 +5,7 @@ import { createMemoryStorage } from '../src/core/storage.js';
 import { createMemoryKeyStore, createVault } from '../src/core/vault.js';
 import { saveSettings } from '../src/core/settings.js';
 import {
+  createGmHttpRequester,
   createLlmService,
   LLMServiceError,
 } from '../src/core/llm-service.js';
@@ -238,3 +239,49 @@ test('untrusted sample titles are JSON-encoded inside the user message, not prom
   assert.equal(body.messages.length, 2);
 });
 
+test('GM_xmlhttpRequest adapter resolves response text and maps error callbacks', async () => {
+  const seen = [];
+  const requester = createGmHttpRequester({
+    gmRequest(details) {
+      seen.push(details);
+      if (details.url.includes('ok')) {
+        details.onload({ status: 200, statusText: 'OK', responseText: '{"ok":true}' });
+      } else if (details.url.includes('timeout')) {
+        details.ontimeout();
+      } else if (details.url.includes('abort')) {
+        details.onabort();
+      } else {
+        details.onerror('network');
+      }
+      return { abort() {} };
+    },
+  });
+  const ok = await requester({
+    method: 'POST',
+    url: 'https://host.test/ok',
+    headers: { Authorization: 'Bearer test' },
+    data: '{}',
+    timeout: 5000,
+  });
+  assert.deepEqual(ok, { status: 200, statusText: 'OK', responseText: '{"ok":true}' });
+  assert.equal(seen[0].method, 'POST');
+  assert.equal(seen[0].data, '{}');
+  assert.equal(seen[0].timeout, 5000);
+  await assert.rejects(
+    () => requester({ method: 'POST', url: 'https://host.test/timeout', timeout: 5000 }),
+    (error) => error.code === 'GM_TIMEOUT',
+  );
+  await assert.rejects(
+    () => requester({ method: 'POST', url: 'https://host.test/abort', timeout: 5000 }),
+    (error) => error.code === 'GM_ABORTED',
+  );
+  await assert.rejects(
+    () => requester({ method: 'POST', url: 'https://host.test/error', timeout: 5000 }),
+    (error) => error.code === 'GM_NETWORK',
+  );
+  const missing = createGmHttpRequester({ gmRequest: null });
+  await assert.rejects(
+    () => missing({ method: 'POST', url: 'https://host.test/ok', timeout: 5000 }),
+    (error) => error.code === 'GM_UNAVAILABLE',
+  );
+});
