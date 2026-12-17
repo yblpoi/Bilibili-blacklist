@@ -14,6 +14,10 @@ import {
   createBiliExecutor,
 } from './core/executor.js';
 import {
+  createGmHttpRequester,
+  createLlmService,
+} from './core/llm-service.js';
+import {
   createVaultFrameClient,
   installVaultFrameHandler,
   isVaultBridgeLocation,
@@ -49,6 +53,19 @@ import {
   createCardScanner,
 } from './ui/card-buttons.js';
 import {
+  collectPageVideos,
+} from './core/page-data.js';
+import {
+  createKeywordsView,
+} from './ui/keywords-view.js';
+import {
+  createAiView,
+} from './ui/ai-view.js';
+import {
+  ANALYSIS_PROMPT,
+  ANALYSIS_SPEC_VERSION,
+} from './generated/skill-assets.js';
+import {
   h,
 } from './ui/dom.js';
 
@@ -79,7 +96,14 @@ function setupVaultFrame() {
   const keyStore = createIdbKeyStore();
   const vault = createVault({ storage, keyStore });
   const executor = createBiliExecutor();
-  const service = createVaultService({ vault, storage, executor });
+  const llmService = createLlmService({
+    storage,
+    vault,
+    httpRequest: createGmHttpRequester(),
+    prompt: ANALYSIS_PROMPT,
+    specVersion: ANALYSIS_SPEC_VERSION,
+  });
+  const service = createVaultService({ vault, storage, executor, llmService });
 
   installVaultFrameHandler({
     win: window,
@@ -134,7 +158,14 @@ function mountMainPage(kind) {
     const keyStore = createIdbKeyStore();
     const vault = createVault({ storage, keyStore });
     const executor = createBiliExecutor();
-    const localHandler = createVaultService({ vault, storage, executor });
+    const llmService = createLlmService({
+      storage,
+      vault,
+      httpRequest: createGmHttpRequester(),
+      prompt: ANALYSIS_PROMPT,
+      specVersion: ANALYSIS_SPEC_VERSION,
+    });
+    const localHandler = createVaultService({ vault, storage, executor, llmService });
     secureService = createSecureService({ localHandler });
   } else {
     rpcClient = createVaultFrameClient({ doc: document, win: window });
@@ -151,18 +182,6 @@ function mountMainPage(kind) {
     toast,
   });
   shell.panes.settings.appendChild(settingsView.element);
-  shell.panes.ai.appendChild(
-    createPlaceholder(
-      'AI 分析',
-      'AI 分析模块将在下一个功能迭代启用；当前版本已支持单 UP 主确认拉黑与模型设置。',
-    ),
-  );
-  shell.panes.keywords.appendChild(
-    createPlaceholder(
-      '关键词',
-      '关键词列表将在 AI 分析模块接入后启用。',
-    ),
-  );
   shell.panes.cleanup.appendChild(
     createPlaceholder(
       '整理黑名单',
@@ -171,6 +190,36 @@ function mountMainPage(kind) {
   );
 
   let scanner = null;
+  const getPageSamples = () => collectPageVideos(document);
+  let aiView = null;
+  const keywordsView = createKeywordsView({
+    storage,
+    toast,
+    getSamples: getPageSamples,
+    isSamplePage: () => kind === 'home' || kind === 'search',
+    onAnalysisChanged: () => aiView?.refresh(),
+  });
+  aiView = createAiView({
+    storage,
+    service: secureService,
+    modals,
+    toast,
+    knownBlocked,
+    pageKind: kind,
+    getSamples: getPageSamples,
+    onOpenSettings: () => shell.select('settings'),
+    onBlocked(uid) {
+      rememberBlocked(storage, uid);
+      knownBlocked.add(String(uid));
+      scanner?.markBlocked(uid);
+    },
+    onAnalysisUpdated() {
+      keywordsView.refresh();
+    },
+  });
+  shell.panes.ai.appendChild(aiView.element);
+  shell.panes.keywords.appendChild(keywordsView.element);
+
   if (kind === 'home' || kind === 'search') {
     scanner = createCardScanner({
       doc: document,
@@ -197,6 +246,8 @@ function mountMainPage(kind) {
 
   shell.onTabChange((tabId) => {
     if (tabId === 'settings') void settingsView.refreshVaultStatus();
+    else if (tabId === 'ai') aiView.refresh();
+    else if (tabId === 'keywords') keywordsView.refresh();
   });
 
   window.addEventListener('pagehide', () => {
@@ -226,4 +277,3 @@ async function boot() {
 void boot().catch((error) => {
   console.warn('[Bilibili 黑名单] 初始化失败：', error?.name || 'Error');
 });
-

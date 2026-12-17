@@ -209,6 +209,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .bb-list-row__main { min-width: 0; flex: 1; }
 .bb-list-row__title { color: #1f2937; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bb-list-row__meta { margin-top: 1px; color: #8b93a1; font-size: 11px; overflow-wrap: anywhere; }
+.bb-list-row--blocked { opacity: .7; background: #fafbfc; }
+.bb-candidate-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: #1f2937; }
+.bb-candidate-head strong { font-size: 13px; overflow-wrap: anywhere; }
+.bb-candidate-reason { margin: 4px 0 0; color: #4b5563; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.bb-candidate-evidence { margin-top: 3px; color: #8b93a1; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+.bb-features { margin: 5px 0 10px; padding-left: 20px; color: #374151; font-size: 13px; line-height: 1.65; }
+.bb-features li { margin: 2px 0; overflow-wrap: anywhere; }
 .bb-empty { padding: 14px; color: #8b93a1; text-align: center; font-size: 12px; }
 
 .bb-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: #f2f5f9; color: #475569; font-size: 12px; line-height: 1.4; }
@@ -227,6 +234,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .bb-progress { margin-top: 10px; padding: 9px 10px; border-radius: 9px; background: #f4f8fc; color: #40536a; font-size: 12px; line-height: 1.55; }
 .bb-progress--error { background: #fff4f6; color: #9c243d; }
 .bb-progress--success { background: #effaf5; color: #11765b; }
+.bb-meter { height: 7px; margin-bottom: 9px; border-radius: 999px; background: #e8eef6; overflow: hidden; }
+.bb-meter__fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #fb7299, #ff9bb7); transition: width .2s ease; }
+.bb-confirm-success { margin-top: 10px; }
 .bb-sep { height: 1px; margin: 14px 0; border: 0; background: #edf0f4; }
 .bb-note { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #f8fafc; color: #6b7280; font-size: 12px; line-height: 1.6; }
 .bb-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; font-size: 12px; }

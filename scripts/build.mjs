@@ -2,8 +2,10 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { generateSkillAssets } from './generate-skill-assets.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+await generateSkillAssets();
 const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 
 const header = [
@@ -45,4 +47,3 @@ await build({
 });
 
 console.log(`Built ${path.relative(root, outfile)} (${pkg.name}@${pkg.version})`);
-

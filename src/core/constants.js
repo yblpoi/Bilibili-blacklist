@@ -57,7 +57,7 @@ export const MAX_MANUAL_SAMPLES = 20;
 export const MAX_SAMPLE_TITLE_LENGTH = 180;
 export const MAX_SAMPLE_AUTHOR_LENGTH = 60;
 export const MAX_CATEGORY_DESCRIPTION_LENGTH = 600;
-export const MAX_ANALYSIS_KEYWORDS = 24;
+export const MAX_ANALYSIS_KEYWORDS = 20;
 export const MAX_STORED_KEYWORDS = 200;
 export const MAX_LLM_RESPONSE_CHARS = 200_000;
 export const LLM_TIMEOUT_MS = 180_000;
@@ -97,4 +97,3 @@ export function defaultSettings() {
     effort: 'off',
   };
 }
-
