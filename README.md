@@ -154,6 +154,3 @@ npm run verify
 ## License
 
 [AGPL-3.0-only](LICENSE) © 2026 Bilibili Blacklist contributors
-
-本项目采用 GNU Affero General Public License v3.0：允许商业使用，但分发、修改以及作为网络服务提供时须遵守 AGPL 的源码提供要求（它不是禁止商用的许可证）。
-
