@@ -100,7 +100,8 @@ export function buildLLMRequest(input) {
       ],
       stream: false,
     };
-    if (effort !== 'off') payload.reasoning_effort = effort;
+    // "off" now explicitly disables thinking instead of omitting the field.
+    payload.reasoning_effort = effort === 'off' ? 'none' : effort;
   } else if (protocol === 'openai-responses') {
     headers = {
       'Content-Type': 'application/json',
@@ -112,7 +113,7 @@ export function buildLLMRequest(input) {
       input: String(userContent),
       stream: false,
     };
-    if (effort !== 'off') payload.reasoning = { effort };
+    payload.reasoning = { effort: effort === 'off' ? 'none' : effort };
   } else {
     headers = {
       'Content-Type': 'application/json',
@@ -126,7 +127,11 @@ export function buildLLMRequest(input) {
       system: systemPrompt,
       messages: [{ role: 'user', content: String(userContent) }],
     };
-    if (effort !== 'off') payload.output_config = { effort };
+    if (effort === 'off') {
+      payload.thinking = { type: 'disabled' };
+    } else {
+      payload.output_config = { effort };
+    }
   }
 
   return {
@@ -136,6 +141,39 @@ export function buildLLMRequest(input) {
     body: JSON.stringify(payload),
     payload,
   };
+}
+
+export const MODEL_TEST_LIMITS = Object.freeze({
+  'openai-chat': 1,
+  'openai-responses': 16,
+  'anthropic-messages': 1,
+});
+
+const MODEL_TEST_SYSTEM_PROMPT = '你是连接测试助手，只需按要求给出极短回复。';
+const MODEL_TEST_USER_PROMPT = '只回复 OK，不要解释。';
+
+/**
+ * Build a minimal connectivity test request: thinking is always off and the
+ * output budget is the smallest practical value for the protocol. A successful
+ * HTTP 2xx response with no provider error is enough; the text may be truncated.
+ */
+export function buildModelTestRequest(input) {
+  const built = buildLLMRequest({
+    protocol: input.protocol,
+    baseUrl: input.baseUrl,
+    model: input.model,
+    effort: 'off',
+    systemPrompt: MODEL_TEST_SYSTEM_PROMPT,
+    userContent: MODEL_TEST_USER_PROMPT,
+    apiKey: input.apiKey,
+  });
+  if (input.protocol === 'openai-responses') {
+    built.payload.max_output_tokens = MODEL_TEST_LIMITS['openai-responses'];
+  } else {
+    built.payload.max_tokens = MODEL_TEST_LIMITS[input.protocol];
+  }
+  built.body = JSON.stringify(built.payload);
+  return built;
 }
 
 export function extractProviderError(data) {
@@ -221,4 +259,3 @@ export function extractErrorMessage(status, responseText, apiKey) {
   if (clean) return `LLM 请求失败（HTTP ${status}）：${clean}`;
   return `LLM 请求失败（HTTP ${status}）。`;
 }
-

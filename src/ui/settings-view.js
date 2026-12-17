@@ -1,17 +1,26 @@
 import {
   EFFORT_LEVELS,
-  PROTOCOLS,
+  LLM_TEST_TIMEOUT_MS,
+  MAX_SOURCE_NAME_LENGTH,
   PROTOCOL_META,
+  PROTOCOLS,
 } from '../core/constants.js';
 import {
+  THEME_OPTIONS,
+} from '../core/ui-prefs.js';
+import {
+  defaultBaseUrlFor,
   endpointPreview,
-  loadSettings,
-  saveSettings,
   validateBaseUrl,
 } from '../core/settings.js';
-import { button, errorText, h } from './dom.js';
+import {
+  button,
+  errorText,
+  h,
+  replaceChildren,
+} from './dom.js';
 
-function createField(id, labelText, control, hintText) {
+function field(id, labelText, control, hintText) {
   return h(
     'div',
     { class: 'bb-field' },
@@ -21,15 +30,65 @@ function createField(id, labelText, control, hintText) {
   );
 }
 
-export function createSettingsView(options) {
-  const { storage, service, modals, toast, onChanged } = options;
-  let loadedProtocol = 'openai-chat';
-  let vaultStatus = 'unknown';
-  let savingKey = false;
+function protocolLabel(protocol) {
+  return PROTOCOL_META[protocol]?.shortLabel || protocol || '';
+}
 
+function sourceHost(source) {
+  try {
+    return new URL(source.baseUrl).host;
+  } catch {
+    return source.baseUrl || '';
+  }
+}
+
+/**
+ * Model settings for the v2 multi-source configuration.
+ *
+ * Each saved source entry contains protocol, Base URL, model ID and an
+ * encrypted API Key record. Thinking effort is a global preference that can be
+ * changed without modifying the source entry. The "测试模型" action always uses
+ * thinking off and the protocol's minimum output-token budget.
+ */
+export function createSettingsView(options) {
+  const { service, modals, toast, themeController } = options;
+  let state = { version: 2, activeId: null, effort: 'off', sources: [] };
+  let editingId = null;
+  let editingNew = false;
+  let editorReady = false;
+  let dirty = false;
+  let busy = null;
+  let busyKind = null;
+  let refreshSerial = 0;
+  let loadedProtocol = 'openai-chat';
+
+  const themeSelect = h('select', {
+    class: 'bb-select',
+    id: 'bb-setting-theme',
+    'aria-label': '界面主题',
+  });
+  for (const item of THEME_OPTIONS) {
+    themeSelect.appendChild(h('option', { value: item.value, text: item.label }));
+  }
+  const themeHintEl = h('p', { class: 'bb-hint', id: 'bb-theme-hint' });
+
+  const sourceListEl = h('div', { class: 'bb-source-list' });
+  const sourceSummaryEl = h('p', { class: 'bb-hint', role: 'status' });
+  const newSourceBtn = button('＋ 新增来源', { kind: 'ghost', className: 'bb-btn--small' });
+
+  const editorTitleEl = h('h3', { class: 'bb-section-title' }, '新增来源');
+  const nameInput = h('input', {
+    class: 'bb-input',
+    id: 'bb-source-name',
+    type: 'text',
+    maxlength: String(MAX_SOURCE_NAME_LENGTH),
+    autocomplete: 'off',
+    spellcheck: 'false',
+    placeholder: '可选，例如：工作用 OpenAI / 本地代理',
+  });
   const protocolSelect = h('select', {
     class: 'bb-select',
-    id: 'bb-setting-protocol',
+    id: 'bb-source-protocol',
     'aria-label': 'LLM 协议',
   });
   for (const protocol of PROTOCOLS) {
@@ -37,258 +96,516 @@ export function createSettingsView(options) {
       h('option', { value: protocol, text: PROTOCOL_META[protocol].label }),
     );
   }
-
+  const protocolHintEl = h('p', {
+    class: 'bb-hint',
+    text: PROTOCOL_META['openai-chat'].endpointHint,
+  });
   const baseUrlInput = h('input', {
     class: 'bb-input',
-    id: 'bb-setting-base-url',
+    id: 'bb-source-base-url',
     type: 'url',
     inputmode: 'url',
     autocomplete: 'off',
     spellcheck: 'false',
     placeholder: 'https://api.openai.com/v1',
   });
-  const endpointEl = h('div', { class: 'bb-code-line', id: 'bb-setting-endpoint' });
-  const endpointWrap = h(
-    'div',
-    { class: 'bb-field' },
-    h('span', { class: 'bb-label' }, '最终请求地址预览'),
-    endpointEl,
-  );
-  const protocolHint = h('p', {
-    class: 'bb-hint',
-    text: PROTOCOL_META['openai-chat'].endpointHint,
-  });
-  const protocolField = createField(
-    'bb-setting-protocol',
-    '协议',
-    protocolSelect,
-    null,
-  );
-  protocolField.appendChild(protocolHint);
-
+  const endpointEl = h('div', { class: 'bb-code-line' });
   const modelInput = h('input', {
     class: 'bb-input',
-    id: 'bb-setting-model',
+    id: 'bb-source-model',
     type: 'text',
     autocomplete: 'off',
     spellcheck: 'false',
     placeholder: '由你的服务商提供，例如 gpt-5.2',
   });
-  const effortSelect = h('select', {
-    class: 'bb-select',
-    id: 'bb-setting-effort',
-    'aria-label': '思考强度',
-  });
-  for (const item of EFFORT_LEVELS) {
-    effortSelect.appendChild(h('option', { value: item.value, text: item.label }));
-  }
-
-  const settingsMessage = h('p', { class: 'bb-hint', role: 'status' });
-  const saveSettingsBtn = button('保存模型设置', { kind: 'primary' });
-
-  const vaultStatusEl = h('p', { class: 'bb-hint', role: 'status' });
   const keyInput = h('input', {
     class: 'bb-input',
-    id: 'bb-setting-api-key',
+    id: 'bb-source-api-key',
     type: 'password',
     autocomplete: 'new-password',
     autocapitalize: 'off',
     spellcheck: 'false',
-    placeholder: '输入新的 API Key 以加密保存或替换',
+    placeholder: '请输入 API Key',
   });
-  const saveKeyBtn = button('加密保存 Key', { kind: 'primary' });
-  const deleteKeyBtn = button('清除已保存的 Key', { kind: 'ghost' });
-  const keyMessage = h('p', { class: 'bb-hint', role: 'status' });
+  const keyStatusEl = h('p', { class: 'bb-hint' });
+  const makeActiveInput = h('input', {
+    type: 'checkbox',
+    id: 'bb-source-make-active',
+  });
+  const saveSourceBtn = button('保存来源', { kind: 'primary' });
+  const testModelBtn = button('测试模型', { kind: 'ghost' });
+  const cancelEditBtn = button('取消编辑', { kind: 'ghost', className: 'bb-btn--small' });
+  const deleteSourceBtn = button('删除来源', { kind: 'ghost', className: 'bb-btn--small' });
+  const editorMessageEl = h('p', {
+    class: 'bb-hint',
+    role: 'status',
+    'aria-live': 'polite',
+    hidden: true,
+  });
+
+  const effortSelect = h('select', {
+    class: 'bb-select',
+    id: 'bb-setting-effort',
+    'aria-label': '全局思考强度',
+  });
+  for (const item of EFFORT_LEVELS) {
+    effortSelect.appendChild(h('option', { value: item.value, text: item.label }));
+  }
+  const effortMessageEl = h('p', { class: 'bb-hint', role: 'status' });
 
   const root = h(
     'div',
     { class: 'bb-settings' },
-    h('div', { class: 'bb-card' },
-      h('h3', { class: 'bb-section-title' }, '模型与请求地址'),
-      protocolField,
-      createField('bb-setting-base-url', 'Base URL / 自定义 host', baseUrlInput, null),
-      endpointWrap,
-      createField('bb-setting-model', '模型 ID', modelInput, '使用服务商提供的准确模型 ID；文本原样发送。'),
-      createField('bb-setting-effort', '思考强度', effortSelect, '“不指定”不会发送思考参数；低 / 中 / 高按协议映射到 reasoning_effort、reasoning.effort 或 output_config.effort。'),
-      h('div', { class: 'bb-row bb-row--between' }, saveSettingsBtn, settingsMessage),
+    h(
+      'div',
+      { class: 'bb-card' },
+      h('h3', { class: 'bb-section-title' }, '外观'),
+      field('bb-setting-theme', '主题', themeSelect, '支持浅色、深色，或跟随系统外观自动切换。'),
+      themeHintEl,
     ),
-    h('div', { class: 'bb-card' },
-      h('h3', { class: 'bb-section-title' }, 'API Key（加密保存，自动解锁）'),
-      vaultStatusEl,
-      createField(
-        'bb-setting-api-key',
-        'API Key',
-        keyInput,
-        '留空表示保持现有 Key 不变。保存后输入框会立即清空，Key 不会写入日志或出现在错误信息中。',
+    h(
+      'div',
+      { class: 'bb-card' },
+      h('h3', { class: 'bb-section-title' }, 'LLM 来源'),
+      h('p', { class: 'bb-hint' },
+        '每个来源是一个独立条目，保存协议、Base URL、模型 ID 与加密 API Key。可保存多个来源，并随时切换当前使用的一个。',
       ),
-      h('div', { class: 'bb-toolbar' }, saveKeyBtn, deleteKeyBtn),
-      keyMessage,
+      sourceSummaryEl,
+      h('div', { class: 'bb-toolbar', style: { marginTop: '8px' } }, newSourceBtn),
+      sourceListEl,
+    ),
+    h(
+      'div',
+      { class: 'bb-card' },
+      editorTitleEl,
+      h(
+        'div',
+        { class: 'bb-stack' },
+        field('bb-source-name', '来源名称（可选）', nameInput, '不填则使用模型 ID 作为名称，便于区分多个来源。'),
+        h(
+          'div',
+          { class: 'bb-field' },
+          h('label', { class: 'bb-label', for: 'bb-source-protocol' }, '协议'),
+          protocolSelect,
+          protocolHintEl,
+        ),
+        field('bb-source-base-url', 'Base URL / 自定义 host', baseUrlInput, null),
+        h('div', { class: 'bb-field' }, h('span', { class: 'bb-label' }, '最终请求地址预览'), endpointEl),
+        field('bb-source-model', '模型 ID', modelInput, '原样发送给服务商；不同来源可以各自使用不同模型。'),
+        h(
+          'div',
+          { class: 'bb-field' },
+          h('label', { class: 'bb-label', for: 'bb-source-api-key' }, 'API Key'),
+          keyInput,
+          keyStatusEl,
+        ),
+        h('label', { class: 'bb-checkline' }, makeActiveInput, '保存后设为当前使用'),
+      ),
+      h(
+        'div',
+        { class: 'bb-toolbar', style: { marginTop: '10px' } },
+        saveSourceBtn,
+        testModelBtn,
+        cancelEditBtn,
+        deleteSourceBtn,
+      ),
+      editorMessageEl,
+      h('p', { class: 'bb-hint' },
+        '“测试模型”不会保存配置。测试时始终关闭思考，并只请求最少输出 token（Chat / Claude 为 1，Responses 为 16），用于验证 host、模型与 API Key 是否可用。',
+      ),
+    ),
+    h(
+      'div',
+      { class: 'bb-card' },
+      h('h3', { class: 'bb-section-title' }, '思考强度（全局）'),
+      h('p', { class: 'bb-hint' },
+        '思考强度独立于来源条目，修改后立即生效，不会改变已保存的协议、Base URL、模型或 API Key。选择“关闭思考”时会显式发送关闭参数；模型不支持时服务端会返回错误。',
+      ),
+      h('div', { class: 'bb-field', style: { marginTop: '10px' } },
+        h('label', { class: 'bb-label', for: 'bb-setting-effort' }, '当前思考强度'),
+        effortSelect,
+      ),
+      effortMessageEl,
     ),
     h('div', { class: 'bb-note' },
-      '安全说明：API Key 使用 AES-256-GCM 加密后保存在 ScriptCat 存储；设备密钥是保存在本机 www.bilibili.com IndexedDB 中、不可导出的 WebCrypto 密钥。自动解锁可避免每次输入主密码，但不能防御已控制浏览器、扩展或 B 站同源脚本执行环境的攻击者。',
+      '安全说明：每个来源的 API Key 都只以 AES-256-GCM 密文保存在对应条目中，设备密钥是本机 www.bilibili.com 源 IndexedDB 里不可导出的 WebCrypto 密钥。自动解锁可避免每次输入主密码，但不能防御已控制浏览器、扩展或 B 站同源脚本执行环境的攻击者。',
     ),
   );
 
-  function updateProtocolHint() {
-    const meta = PROTOCOL_META[protocolSelect.value] || PROTOCOL_META['openai-chat'];
-    protocolHint.textContent = meta.endpointHint;
+  function getEditingSource() {
+    if (!editingId) return null;
+    return state.sources.find((source) => source.id === editingId) || null;
+  }
+
+  function setEditorMessage(message, kind = 'hint') {
+    editorMessageEl.textContent = message || '';
+    editorMessageEl.hidden = !message;
+    editorMessageEl.className =
+      kind === 'error' ? 'bb-error-text' : kind === 'success' ? 'bb-success-text' : 'bb-hint';
+  }
+
+  function setEffortMessage(message, kind = 'hint') {
+    effortMessageEl.textContent = message || '';
+    effortMessageEl.className =
+      kind === 'error' ? 'bb-error-text' : kind === 'success' ? 'bb-success-text' : 'bb-hint';
+  }
+
+  function updateThemeHint() {
+    const pref = themeController?.preference || themeSelect.value;
+    const resolved = themeController?.resolved || (pref === 'dark' ? 'dark' : 'light');
+    const prefLabel = THEME_OPTIONS.find((item) => item.value === pref)?.label || pref;
+    themeHintEl.textContent = pref === 'system'
+      ? `当前：跟随系统（当前系统为${resolved === 'dark' ? '深色' : '浅色'}）。`
+      : `当前：${prefLabel}模式。`;
   }
 
   function updateEndpointPreview() {
-    const baseUrl = baseUrlInput.value.trim();
-    const baseCheck = validateBaseUrl(baseUrl);
+    const baseCheck = validateBaseUrl(baseUrlInput.value);
     if (!baseCheck.ok) {
       endpointEl.textContent = baseCheck.error;
       return;
     }
-    const endpoint = endpointPreview(protocolSelect.value, baseUrl);
+    const endpoint = endpointPreview(protocolSelect.value, baseCheck.value);
     endpointEl.textContent = endpoint
       ? `最终请求地址：${endpoint}`
       : '当前协议与 Base URL 无法组成有效地址。';
   }
 
-  function setSettingsMessage(message, kind = 'hint') {
-    settingsMessage.textContent = message || '';
-    settingsMessage.className =
-      kind === 'error' ? 'bb-error-text' : kind === 'success' ? 'bb-success-text' : 'bb-hint';
+  function updateProtocolHint() {
+    protocolHintEl.textContent =
+      PROTOCOL_META[protocolSelect.value]?.endpointHint || '';
   }
 
-  function setKeyMessage(message, kind = 'hint') {
-    keyMessage.textContent = message || '';
-    keyMessage.className =
-      kind === 'error' ? 'bb-error-text' : kind === 'success' ? 'bb-success-text' : 'bb-hint';
-  }
-
-  function showVaultStatus(status) {
-    vaultStatus = status;
-    if (status === 'ready') {
-      vaultStatusEl.textContent = '状态：已加密保存 API Key，可自动解锁。';
-      vaultStatusEl.className = 'bb-success-text';
-      deleteKeyBtn.disabled = false;
-    } else if (status === 'empty') {
-      vaultStatusEl.textContent = '状态：尚未保存 API Key。';
-      vaultStatusEl.className = 'bb-hint';
-      deleteKeyBtn.disabled = true;
-    } else if (status === 'missing-device-key') {
-      vaultStatusEl.textContent = '状态：密文存在，但本机设备密钥已失效，请重新保存 API Key。';
-      vaultStatusEl.className = 'bb-error-text';
-      deleteKeyBtn.disabled = false;
-    } else if (status === 'corrupt') {
-      vaultStatusEl.textContent = '状态：已保存的密文格式异常，请清除后重新保存 API Key。';
-      vaultStatusEl.className = 'bb-error-text';
-      deleteKeyBtn.disabled = false;
+  function updateKeyStatus() {
+    if (editingId) {
+      const source = getEditingSource();
+      if (source?.hasKey) {
+        keyStatusEl.textContent = 'API Key：已加密保存。留空表示保持现有 Key 不变。';
+        keyInput.placeholder = '留空表示保持现有 API Key';
+      } else {
+        keyStatusEl.textContent = 'API Key：该来源尚未保存 Key，请重新输入后再保存。';
+        keyInput.placeholder = '请输入新的 API Key';
+      }
     } else {
-      vaultStatusEl.textContent = '状态：正在检查安全存储…';
-      vaultStatusEl.className = 'bb-hint';
-      deleteKeyBtn.disabled = true;
+      keyStatusEl.textContent = 'API Key：新来源必须填写，保存后立即加密并清空输入框。';
+      keyInput.placeholder = '请输入 API Key';
     }
   }
 
-  function refreshFromStorage() {
-    const loaded = loadSettings(storage);
-    const settings = loaded.settings;
-    protocolSelect.value = PROTOCOLS.includes(settings.protocol)
-      ? settings.protocol
-      : 'openai-chat';
-    baseUrlInput.value = settings.baseUrl || PROTOCOL_META[protocolSelect.value].defaultBaseUrl;
-    modelInput.value = settings.model || '';
-    effortSelect.value = EFFORT_LEVELS.some((item) => item.value === settings.effort)
-      ? settings.effort
+  function refreshMakeActiveState() {
+    const isCurrentEditing = Boolean(editingId && editingId === state.activeId);
+    makeActiveInput.disabled = Boolean(busy) || isCurrentEditing;
+    if (isCurrentEditing) makeActiveInput.checked = true;
+  }
+
+  function updateEditorButtons() {
+    saveSourceBtn.disabled = Boolean(busy);
+    testModelBtn.disabled = Boolean(busy);
+    newSourceBtn.disabled = Boolean(busy);
+    cancelEditBtn.disabled = Boolean(busy);
+    deleteSourceBtn.disabled = Boolean(busy);
+    saveSourceBtn.textContent = busy && busyKind === 'save' ? '正在保存…' : '保存来源';
+    testModelBtn.textContent = busy && busyKind === 'test' ? '正在测试…' : '测试模型';
+    deleteSourceBtn.hidden = !editingId;
+    cancelEditBtn.hidden = !dirty && !(editingNew && state.sources.length > 0);
+    for (const element of sourceListEl.querySelectorAll('button, input')) {
+      element.disabled = Boolean(busy);
+    }
+    refreshMakeActiveState();
+  }
+
+  function setBusy(nextBusy, kind = null) {
+    busy = Boolean(nextBusy);
+    busyKind = busy ? kind : null;
+    updateEditorButtons();
+  }
+
+  function markDirty() {
+    dirty = true;
+    setEditorMessage('');
+    updateEditorButtons();
+  }
+
+  function loadEditorForSource(source, options = {}) {
+    editingId = source.id;
+    editingNew = false;
+    editorReady = true;
+    dirty = false;
+    editorTitleEl.textContent = `编辑来源：${source.name}`;
+    nameInput.value = source.name;
+    protocolSelect.value = source.protocol;
+    loadedProtocol = source.protocol;
+    baseUrlInput.value = source.baseUrl;
+    modelInput.value = source.model;
+    keyInput.value = '';
+    makeActiveInput.checked = source.id === state.activeId;
+    updateProtocolHint();
+    updateEndpointPreview();
+    updateKeyStatus();
+    setEditorMessage('');
+    updateEditorButtons();
+    if (options.focus) nameInput.focus();
+  }
+
+  function startNewEditor(options = {}) {
+    editingId = null;
+    editingNew = true;
+    editorReady = true;
+    dirty = false;
+    const active = state.sources.find((source) => source.id === state.activeId) || state.sources[0];
+    const protocol = active?.protocol || 'openai-chat';
+    editorTitleEl.textContent = '新增来源';
+    nameInput.value = '';
+    protocolSelect.value = protocol;
+    loadedProtocol = protocol;
+    baseUrlInput.value = defaultBaseUrlFor(protocol);
+    modelInput.value = '';
+    keyInput.value = '';
+    makeActiveInput.checked = true;
+    updateProtocolHint();
+    updateEndpointPreview();
+    updateKeyStatus();
+    setEditorMessage('');
+    updateEditorButtons();
+    if (options.focus) nameInput.focus();
+  }
+
+  function loadDefaultEditor() {
+    const active = state.sources.find((source) => source.id === state.activeId) || state.sources[0];
+    if (active) loadEditorForSource(active);
+    else startNewEditor();
+  }
+
+  function renderEffort() {
+    effortSelect.value = EFFORT_LEVELS.some((item) => item.value === state.effort)
+      ? state.effort
       : 'off';
-    loadedProtocol = protocolSelect.value;
-    updateProtocolHint();
-    updateEndpointPreview();
-    if (loaded.errors?.length && loaded.errors.length > 0) {
-      setSettingsMessage(`已保存的配置需要修正：${loaded.errors.join('；')}`, 'error');
-    }
+    const label = EFFORT_LEVELS.find((item) => item.value === effortSelect.value)?.label || '';
+    setEffortMessage(`当前：${label}`, 'hint');
   }
 
-  async function refreshVaultStatus() {
-    showVaultStatus('unknown');
-    try {
-      const status = await service.call('vault.status');
-      showVaultStatus(status?.status || 'corrupt');
-    } catch (error) {
-      vaultStatus = 'error';
-      vaultStatusEl.textContent = `无法访问安全存储：${errorText(error)}`;
-      vaultStatusEl.className = 'bb-error-text';
-      deleteKeyBtn.disabled = true;
-    }
-  }
-
-  protocolSelect.addEventListener('change', () => {
-    const oldDefault = PROTOCOL_META[loadedProtocol]?.defaultBaseUrl?.replace(/\/+$/, '') || '';
-    const current = baseUrlInput.value.trim().replace(/\/+$/, '');
-    const nextProtocol = protocolSelect.value;
-    if (!current || current === oldDefault) {
-      baseUrlInput.value = PROTOCOL_META[nextProtocol]?.defaultBaseUrl || '';
-    }
-    loadedProtocol = nextProtocol;
-    updateProtocolHint();
-    updateEndpointPreview();
-    setSettingsMessage('');
-  });
-  baseUrlInput.addEventListener('input', () => {
-    updateEndpointPreview();
-    setSettingsMessage('');
-  });
-
-  saveSettingsBtn.addEventListener('click', () => {
-    const result = saveSettings(storage, {
-      version: 1,
-      protocol: protocolSelect.value,
-      baseUrl: baseUrlInput.value,
-      model: modelInput.value,
-      effort: effortSelect.value,
-    });
-    if (!result.ok) {
-      setSettingsMessage(result.errors.join('；'), 'error');
+  function renderSources() {
+    replaceChildren(sourceListEl);
+    if (state.sources.length === 0) {
+      sourceSummaryEl.textContent = '尚未保存任何 LLM 来源。';
+      sourceSummaryEl.className = 'bb-hint';
+      sourceListEl.appendChild(h('div', { class: 'bb-empty' }, '填写下方表单并保存第一个来源后，即可开始 AI 分析。'));
+      updateEditorButtons();
       return;
     }
-    updateEndpointPreview();
-    setSettingsMessage('模型设置已保存。', 'success');
-    toast.show('模型设置已保存', { type: 'success' });
-    onChanged?.();
-  });
+    const active = state.sources.find((source) => source.id === state.activeId) || state.sources[0];
+    sourceSummaryEl.textContent = `已保存 ${state.sources.length} 个来源；当前使用：${active.name}`;
+    sourceSummaryEl.className = 'bb-hint';
+    for (const source of state.sources) {
+      const isActive = source.id === state.activeId;
+      const radio = h('input', {
+        type: 'radio',
+        name: 'bb-llm-active-source',
+        value: source.id,
+        checked: isActive,
+        'aria-label': `设为当前使用的 LLM 来源：${source.name}`,
+      });
+      radio.addEventListener('change', () => {
+        if (radio.checked) void activateSource(source.id);
+      });
+      const editBtn = button('编辑', { kind: 'ghost', className: 'bb-btn--small' });
+      editBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (busy) return;
+        if (dirty) {
+          setEditorMessage('当前来源有未保存修改，请先点击“保存来源”或“取消编辑”。', 'error');
+          toast.show('请先保存或取消当前编辑', { type: 'warning' });
+          return;
+        }
+        const current = state.sources.find((item) => item.id === source.id);
+        if (current) loadEditorForSource(current);
+      });
+      const meta = `${protocolLabel(source.protocol)} · ${source.model} · ${sourceHost(source)}`;
+      sourceListEl.appendChild(
+        h(
+          'div',
+          { class: `bb-source-row${isActive ? ' bb-source-row--active' : ''}` },
+          radio,
+          h(
+            'div',
+            { class: 'bb-source-row__main' },
+            h(
+              'div',
+              { class: 'bb-source-row__name' },
+              h('span', { text: source.name }),
+              isActive ? h('span', { class: 'bb-badge bb-badge--ai' }, '当前使用') : null,
+              source.hasKey ? null : h('span', { class: 'bb-badge bb-badge--danger' }, '缺少 Key'),
+            ),
+            h('div', { class: 'bb-source-row__meta', text: meta }),
+          ),
+          h('div', { class: 'bb-source-row__actions' }, editBtn),
+        ),
+      );
+    }
+    updateEditorButtons();
+  }
 
-  keyInput.addEventListener('input', () => setKeyMessage(''));
+  async function refresh() {
+    themeSelect.value = themeController?.preference || themeSelect.value || 'system';
+    updateThemeHint();
+    const serial = ++refreshSerial;
+    try {
+      const next = await service.call('llm.state');
+      if (serial !== refreshSerial) return;
+      state = {
+        version: 2,
+        activeId: next.activeId || null,
+        effort: next.effort || 'off',
+        sources: Array.isArray(next.sources) ? next.sources : [],
+      };
+    } catch (error) {
+      if (serial !== refreshSerial) return;
+      sourceSummaryEl.textContent = `无法加载模型设置：${errorText(error)}`;
+      sourceSummaryEl.className = 'bb-error-text';
+      return;
+    }
+    renderSources();
+    renderEffort();
+    if (!editorReady || !dirty) {
+      if (editingNew && !dirty && editorReady) {
+        // Keep an unsaved blank "新增来源" form when sources exist; otherwise
+        // fall back to the active source so the editor always reflects saved data.
+        if (state.sources.length > 0) {
+          updateKeyStatus();
+          updateEditorButtons();
+        } else {
+          startNewEditor();
+        }
+      } else {
+        loadDefaultEditor();
+      }
+    } else {
+      updateEditorButtons();
+    }
+  }
 
-  saveKeyBtn.addEventListener('click', async () => {
-    if (savingKey) return;
-    const candidate = keyInput.value.trim();
-    if (!candidate) {
-      setKeyMessage('请输入要保存的 API Key。', 'error');
+  async function activateSource(id) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await service.call('llm.setActive', { id });
+      state = result.state;
+      renderSources();
+      if (editingId && !dirty) {
+        const current = getEditingSource();
+        if (current) loadEditorForSource(current);
+      }
+      setEditorMessage('已切换当前使用的 LLM 来源。', 'success');
+      toast.show('已切换当前使用的 LLM 来源', { type: 'success' });
+      updateEditorButtons();
+    } catch (error) {
+      setEditorMessage(`切换来源失败：${errorText(error)}`, 'error');
+      renderSources();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveSource() {
+    if (busy) return;
+    if (!editingId && !keyInput.value.trim()) {
+      setEditorMessage('新来源必须填写 API Key。', 'error');
       keyInput.focus();
       return;
     }
-    savingKey = true;
-    saveKeyBtn.disabled = true;
-    saveKeyBtn.textContent = '正在加密保存…';
-    setKeyMessage('正在交给安全存储组件加密…');
+    setBusy(true, 'save');
+    setEditorMessage('正在加密保存来源…');
     try {
-      await service.call('vault.saveKey', { apiKey: candidate });
-      keyInput.value = '';
-      await refreshVaultStatus();
-      setKeyMessage('API Key 已加密保存，并会自动解锁使用。', 'success');
-      toast.show('API Key 已加密保存', { type: 'success' });
-      onChanged?.();
+      const payload = {
+        id: editingId || undefined,
+        name: nameInput.value.trim(),
+        protocol: protocolSelect.value,
+        baseUrl: baseUrlInput.value.trim(),
+        model: modelInput.value.trim(),
+        apiKey: keyInput.value.trim() || undefined,
+        makeActive: makeActiveInput.checked ? true : undefined,
+      };
+      const result = await service.call('llm.saveSource', payload);
+      state = result.state;
+      dirty = false;
+      renderSources();
+      renderEffort();
+      const saved = state.sources.find((source) => source.id === result.sourceId);
+      if (saved) loadEditorForSource(saved);
+      else loadDefaultEditor();
+      setEditorMessage('来源已保存；API Key 已加密。', 'success');
+      toast.show('LLM 来源已保存', { type: 'success' });
     } catch (error) {
-      setKeyMessage(`保存失败：${errorText(error)}`, 'error');
+      setEditorMessage(`保存失败：${errorText(error)}`, 'error');
     } finally {
-      savingKey = false;
-      saveKeyBtn.disabled = false;
-      saveKeyBtn.textContent = '加密保存 Key';
+      setBusy(false);
     }
-  });
+  }
 
-  deleteKeyBtn.addEventListener('click', () => {
+  async function testModel() {
+    if (busy) return;
+    if (!editingId && !keyInput.value.trim()) {
+      setEditorMessage('请先填写该来源的 API Key，再测试模型。', 'error');
+      keyInput.focus();
+      return;
+    }
+    setBusy(true, 'test');
+    setEditorMessage('正在测试模型：已关闭思考，并仅请求最少输出 token…');
+    try {
+      const result = await service.call(
+        'llm.test',
+        {
+          sourceId: editingId || undefined,
+          draft: {
+            name: nameInput.value.trim(),
+            protocol: protocolSelect.value,
+            baseUrl: baseUrlInput.value.trim(),
+            model: modelInput.value.trim(),
+          },
+          apiKey: keyInput.value.trim() || undefined,
+        },
+        { timeoutMs: LLM_TEST_TIMEOUT_MS + 15_000 },
+      );
+      setEditorMessage(
+        `测试成功：${result.host} · ${result.model} · ${result.latencyMs} ms（协议：${protocolLabel(result.protocol)}，思考：关闭，最少输出 token）。`,
+        'success',
+      );
+      toast.show('模型连接测试成功', { type: 'success' });
+    } catch (error) {
+      setEditorMessage(`测试失败：${errorText(error)}`, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancelEdit() {
+    if (busy) return;
+    dirty = false;
+    setEditorMessage('');
+    if (editingId) {
+      const current = getEditingSource();
+      if (current) {
+        loadEditorForSource(current);
+        return;
+      }
+    }
+    const active = state.sources.find((source) => source.id === state.activeId) || state.sources[0];
+    if (active) loadEditorForSource(active);
+    else startNewEditor();
+  }
+
+  function openDeleteDialog() {
+    if (busy || !editingId) return;
+    const source = getEditingSource();
+    if (!source) return;
     const cancelBtn = button('取消', { kind: 'ghost', autofocus: true });
-    const confirmBtn = button('清除密钥', { kind: 'danger' });
+    const confirmBtn = button('删除来源', { kind: 'danger' });
     const modal = modals.open({
-      title: '清除已保存的 API Key？',
+      title: `删除 LLM 来源「${source.name}」？`,
       content: [
-        h('p', { text: '这会删除加密保存的 API Key 与本机设备密钥。清除后需要重新输入 API Key 才能使用 AI 分析。' }),
-        h('p', { class: 'bb-hint', text: '该操作只影响本脚本的本地配置，不会改动 B 站账号或黑名单。' }),
+        h('p', { text: '将删除该来源的协议、Base URL、模型 ID 与加密 API Key。若它是当前使用来源，会自动切换到其他来源或清空选择。' }),
+        h('p', { class: 'bb-hint', text: '该操作只影响本脚本的模型配置，不会改动 B 站账号、黑名单或关键词。' }),
       ],
       buttons: [cancelBtn, confirmBtn],
     });
@@ -296,35 +613,101 @@ export function createSettingsView(options) {
     confirmBtn.addEventListener('click', async () => {
       confirmBtn.disabled = true;
       cancelBtn.disabled = true;
-      confirmBtn.textContent = '正在清除…';
+      confirmBtn.textContent = '正在删除…';
+      setBusy(true);
       try {
-        await service.call('vault.deleteKey');
+        const result = await service.call('llm.deleteSource', { id: source.id });
+        state = result.state;
+        editingId = null;
+        dirty = false;
         modal.close();
-        keyInput.value = '';
-        setKeyMessage('已清除保存的 API Key。', 'success');
-        toast.show('已清除 API Key', { type: 'info' });
-        await refreshVaultStatus();
-        onChanged?.();
+        renderSources();
+        renderEffort();
+        loadDefaultEditor();
+        setEditorMessage('来源已删除。', 'success');
+        toast.show('LLM 来源已删除', { type: 'info' });
       } catch (error) {
-        confirmBtn.disabled = false;
-        cancelBtn.disabled = false;
-        confirmBtn.textContent = '重试清除';
-        setKeyMessage(`清除失败：${errorText(error)}`, 'error');
         modal.close();
+        setEditorMessage(`删除失败：${errorText(error)}`, 'error');
+      } finally {
+        setBusy(false);
       }
     });
+  }
+
+  async function changeEffort() {
+    const next = effortSelect.value;
+    const previous = state.effort;
+    effortSelect.disabled = true;
+    try {
+      const result = await service.call('llm.setEffort', { effort: next });
+      state = result.state;
+      renderEffort();
+      setEffortMessage(
+        `思考强度已更新：${EFFORT_LEVELS.find((item) => item.value === state.effort)?.label || ''}。`,
+        'success',
+      );
+      toast.show('思考强度已更新', { type: 'success' });
+    } catch (error) {
+      effortSelect.value = previous;
+      setEffortMessage(`更新思考强度失败：${errorText(error)}`, 'error');
+    } finally {
+      effortSelect.disabled = false;
+    }
+  }
+
+  themeSelect.addEventListener('change', () => {
+    themeController?.setTheme(themeSelect.value);
+    updateThemeHint();
+  });
+  newSourceBtn.addEventListener('click', () => {
+    if (busy) return;
+    if (dirty) {
+      setEditorMessage('当前来源有未保存修改，请先点击“保存来源”或“取消编辑”。', 'error');
+      toast.show('请先保存或取消当前编辑', { type: 'warning' });
+      return;
+    }
+    startNewEditor({ focus: true });
+  });
+  saveSourceBtn.addEventListener('click', () => {
+    void saveSource();
+  });
+  testModelBtn.addEventListener('click', () => {
+    void testModel();
+  });
+  cancelEditBtn.addEventListener('click', cancelEdit);
+  deleteSourceBtn.addEventListener('click', openDeleteDialog);
+  effortSelect.addEventListener('change', () => {
+    void changeEffort();
   });
 
-  refreshFromStorage();
-  showVaultStatus('unknown');
+  protocolSelect.addEventListener('change', () => {
+    const oldDefault = defaultBaseUrlFor(loadedProtocol).replace(/\/+$/, '');
+    const current = baseUrlInput.value.trim().replace(/\/+$/, '');
+    const nextProtocol = protocolSelect.value;
+    if (!current || current === oldDefault) {
+      baseUrlInput.value = defaultBaseUrlFor(nextProtocol);
+    }
+    loadedProtocol = nextProtocol;
+    updateProtocolHint();
+    updateEndpointPreview();
+    markDirty();
+  });
+  for (const input of [nameInput, baseUrlInput, modelInput, keyInput]) {
+    input.addEventListener('input', () => {
+      if (input === baseUrlInput) updateEndpointPreview();
+      markDirty();
+    });
+  }
+  makeActiveInput.addEventListener('change', markDirty);
 
-  return {
-    element: root,
-    refreshFromStorage,
-    refreshVaultStatus,
-    get vaultStatus() {
-      return vaultStatus;
-    },
-  };
+  themeSelect.value = themeController?.preference || 'system';
+  updateThemeHint();
+  renderEffort();
+  updateKeyStatus();
+  updateEndpointPreview();
+  updateEditorButtons();
+  void refresh();
+
+  return { element: root, refresh };
 }
-

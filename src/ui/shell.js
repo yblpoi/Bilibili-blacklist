@@ -122,6 +122,12 @@ export function createAppShell(shadowRoot, options = {}) {
     fab.setAttribute('aria-expanded', 'true');
     if (tabId) select(tabId);
     else emitTabChange();
+    // Move focus into the panel so the floating button loses focus and can
+    // fade/dock while the panel is in use. Deferred so layout is ready.
+    setTimeout(() => {
+      if (panel.hidden) return;
+      tabButtons.get(activeTab)?.focus({ preventScroll: true });
+    }, 0);
   }
 
   function close() {
@@ -134,7 +140,6 @@ export function createAppShell(shadowRoot, options = {}) {
     else close();
   }
 
-  fab.addEventListener('click', toggle);
   doc.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !panel.hidden && !event.defaultPrevented) close();
   });
@@ -162,4 +167,3 @@ export function createAppShell(shadowRoot, options = {}) {
     },
   };
 }
-

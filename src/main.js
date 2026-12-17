@@ -66,6 +66,12 @@ import {
   createCleanupView,
 } from './ui/cleanup-view.js';
 import {
+  createThemeController,
+} from './ui/theme.js';
+import {
+  createFabController,
+} from './ui/fab-controller.js';
+import {
   ANALYSIS_PROMPT,
   ANALYSIS_SPEC_VERSION,
 } from './generated/skill-assets.js';
@@ -140,9 +146,15 @@ function createRootHost() {
 
 function mountMainPage(kind) {
   if (document.getElementById(ROOT_ID)) return;
-  const { shadowRoot } = createRootHost();
+  const { host, shadowRoot } = createRootHost();
   const storage = createGMStorage();
   const knownBlocked = loadKnownBlocked(storage);
+  const themeController = createThemeController({
+    storage,
+    host,
+    doc: document,
+    win: window,
+  });
 
   let rpcClient = null;
   let secureService;
@@ -167,11 +179,19 @@ function mountMainPage(kind) {
   const modals = createModalController(shadowRoot, document);
   const toast = createToastController(shadowRoot);
   const shell = createAppShell(shadowRoot, { doc: document });
+  createFabController({
+    fab: shell.fab,
+    storage,
+    doc: document,
+    win: window,
+    onActivate: () => shell.toggle(),
+  });
   const settingsView = createSettingsView({
     storage,
     service: secureService,
     modals,
     toast,
+    themeController,
   });
   shell.panes.settings.appendChild(settingsView.element);
 
@@ -244,7 +264,10 @@ function mountMainPage(kind) {
   }
 
   shell.onTabChange((tabId) => {
-    if (tabId === 'settings') void settingsView.refreshVaultStatus();
+    if (tabId === 'settings') {
+      themeController.refresh();
+      void settingsView.refresh();
+    }
     else if (tabId === 'ai') aiView.refresh();
     else if (tabId === 'keywords') keywordsView.refresh();
     else if (tabId === 'cleanup') cleanupView.refresh();

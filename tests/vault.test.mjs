@@ -149,3 +149,23 @@ test('deleteApiKey removes ciphertext and device key', async () => {
   assert.equal(await keyStore.getKey(), null);
 });
 
+test('standalone encrypted records share the device key and decrypt per callback', async () => {
+  const { keyStore, vault } = makeVault();
+  const first = await vault.encryptToRecord('sk-source-one-secret');
+  const second = await vault.encryptToRecord('sk-source-two-secret');
+  assert.notEqual(first.iv, second.iv);
+  assert.notEqual(first.ciphertext, second.ciphertext);
+  assert.ok(!JSON.stringify([first, second]).includes('sk-source-'));
+  assert.equal(await vault.useRecordSecret(first, async (value) => value), 'sk-source-one-secret');
+  assert.equal(await vault.useRecordSecret(second, async (value) => value), 'sk-source-two-secret');
+  const recordBefore = JSON.stringify(second);
+  await assert.rejects(
+    () => vault.useRecordSecret(second, async () => {
+      throw new Error('callback failed');
+    }),
+    /callback failed/,
+  );
+  assert.equal(JSON.stringify(second), recordBefore, 'callback use must not mutate ciphertext');
+  assert.ok(await keyStore.getKey(), 'multiple records share the same non-extractable device key');
+  await assert.rejects(() => vault.useRecordSecret({ ciphertext: 'bad' }, async (value) => value), (error) => error.code === 'CORRUPT_VAULT');
+});

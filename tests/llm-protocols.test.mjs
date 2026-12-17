@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   buildEndpoint,
   buildLLMRequest,
+  buildModelTestRequest,
+  MODEL_TEST_LIMITS,
   extractErrorMessage,
   extractLLMText,
   extractProviderError,
@@ -59,7 +61,7 @@ const baseInput = {
   apiKey: 'sk-secret-key-123456',
 };
 
-test('OpenAI Chat request has Bearer auth, messages and reasoning_effort only when enabled', () => {
+test('OpenAI Chat request sets reasoning_effort, including explicit off', () => {
   const high = buildLLMRequest({ ...baseInput, protocol: 'openai-chat', effort: 'high' });
   assert.equal(high.url, 'https://example.test/v1/chat/completions');
   assert.equal(high.method, 'POST');
@@ -75,7 +77,8 @@ test('OpenAI Chat request has Bearer auth, messages and reasoning_effort only wh
   assert.ok(!JSON.stringify(high.payload).includes('sk-secret-key'));
 
   const off = buildLLMRequest({ ...baseInput, protocol: 'openai-chat', effort: 'off' });
-  assert.ok(!('reasoning_effort' in off.payload));
+  assert.equal(off.payload.reasoning_effort, 'none');
+  assert.equal(JSON.parse(off.body).reasoning_effort, 'none');
 });
 
 test('OpenAI Responses request uses instructions/input and nested reasoning.effort', () => {
@@ -88,6 +91,9 @@ test('OpenAI Responses request uses instructions/input and nested reasoning.effo
   assert.equal(req.payload.stream, false);
   assert.ok(!('reasoning_effort' in req.payload));
   assert.ok(!JSON.stringify(req.payload).includes('sk-secret-key'));
+
+  const off = buildLLMRequest({ ...baseInput, protocol: 'openai-responses', effort: 'off' });
+  assert.deepEqual(off.payload.reasoning, { effort: 'none' });
 });
 
 test('Anthropic request uses x-api-key and output_config.effort', () => {
@@ -105,6 +111,33 @@ test('Anthropic request uses x-api-key and output_config.effort', () => {
 
   const off = buildLLMRequest({ ...baseInput, protocol: 'anthropic-messages', effort: 'off' });
   assert.ok(!('output_config' in off.payload));
+  assert.deepEqual(off.payload.thinking, { type: 'disabled' });
+});
+
+test('model test requests always use thinking off and minimum output-token limits', () => {
+  const chat = buildModelTestRequest({ ...baseInput, protocol: 'openai-chat' });
+  assert.equal(chat.url, 'https://example.test/v1/chat/completions');
+  assert.equal(chat.payload.reasoning_effort, 'none');
+  assert.equal(chat.payload.max_tokens, 1);
+  assert.ok(!('max_output_tokens' in chat.payload));
+  assert.equal(JSON.parse(chat.body).max_tokens, 1);
+  assert.equal(chat.payload.messages.length, 2);
+
+  const responses = buildModelTestRequest({ ...baseInput, protocol: 'openai-responses' });
+  assert.equal(responses.url, 'https://example.test/v1/responses');
+  assert.deepEqual(responses.payload.reasoning, { effort: 'none' });
+  assert.equal(responses.payload.max_output_tokens, 16);
+  assert.ok(!('max_tokens' in responses.payload));
+  assert.equal(JSON.parse(responses.body).max_output_tokens, 16);
+
+  const anthropic = buildModelTestRequest({ ...baseInput, protocol: 'anthropic-messages' });
+  assert.equal(anthropic.url, 'https://example.test/v1/messages');
+  assert.deepEqual(anthropic.payload.thinking, { type: 'disabled' });
+  assert.ok(!('output_config' in anthropic.payload));
+  assert.equal(anthropic.payload.max_tokens, 1);
+  assert.equal(MODEL_TEST_LIMITS['openai-chat'], 1);
+  assert.equal(MODEL_TEST_LIMITS['openai-responses'], 16);
+  assert.equal(MODEL_TEST_LIMITS['anthropic-messages'], 1);
 });
 
 test('request builders reject missing fields and invalid effort', () => {
@@ -219,4 +252,3 @@ test('error messages redact the API key and token-shaped secrets', () => {
   assert.match(msg, /\[REDACTED\]/);
   assert.equal(extractErrorMessage(502, '<html>bad gateway</html>', secret), 'LLM 请求失败（HTTP 502）：<html>bad gateway</html>');
 });
-

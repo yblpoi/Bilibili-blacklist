@@ -1,4 +1,5 @@
 import {
+  LLM_TEST_TIMEOUT_MS,
   LLM_TIMEOUT_MS,
   SUPPORTED_PARENT_ORIGINS,
   VAULT_CHANNEL,
@@ -194,6 +195,7 @@ export function createVaultFrameClient(options = {}) {
     const id = String(++sequence);
     let timeoutMs = requestOptions.timeoutMs ?? defaultTimeout;
     if (action === 'llm.analyze') timeoutMs = requestOptions.timeoutMs ?? LLM_TIMEOUT_MS + 15_000;
+    if (action === 'llm.test') timeoutMs = requestOptions.timeoutMs ?? LLM_TEST_TIMEOUT_MS + 15_000;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id);
@@ -361,4 +363,3 @@ export function installVaultFrameHandler(options = {}) {
     },
   };
 }
-

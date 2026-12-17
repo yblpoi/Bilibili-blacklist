@@ -104,3 +104,83 @@ npm run verify
 - 真实模型可能因自身能力或对 `reasoning_effort` / `output_config.effort` 的支持不同而返回错误；脚本会原样提示脱敏后的错误，不静默改变参数。
 - 页面卡片选择器依赖 B 站当前 DOM；若 B 站改版需要更新选择器并重新验证。
 
+---
+
+# 第一轮迭代验证（2026-12-17 下午）
+
+版本：`1.1.0`（构建与 ScriptCat 安装版本一致）。
+
+## 1. 自动化与仓库验证
+
+- `npm test`：**89 项通过，0 项失败**。新增/更新覆盖：
+  - 多来源来源条目 CRUD、当前来源切换、独立密文 Key、编辑时留空保留原 Key；
+  - 旧版单来源 `bb:v1:settings` + `bb:v1:vault` 自动迁移为 v2 条目（密文原样保留）；
+  - 三协议关闭思考的显式参数与 low/medium/high 映射；
+  - 测试请求固定关闭思考与最小 token 限额（Chat/Claude 1，Responses 16），测试不保存草稿、不自动重试；
+  - 全局 `effort` 修改不改变来源条目；服务端错误与测试错误中的 Key 脱敏；
+  - 主题偏好校验、跟随系统解析、悬浮按钮吸附边/高度持久化及非法值回退；
+  - 多密文记录共用同一不可导出设备密钥，回调使用不修改密文。
+- `npm run build`：成功生成 `dist/bilibili-blacklist.user.js`（`@version 1.1.0`）。
+- `npm run verify`：通过（版本/元数据/Skill 同步/根目录清洁/无硬编码 Key）。
+
+## 2. ScriptCat 真实页面与数据保留
+
+通过 `sctl install` 更新 ScriptCat 中的现有脚本（同一 UUID，单实例、已启用），刷新真实首页页面验证：
+
+1. 检测到旧版单来源配置并自动迁移为 v2 的一个来源条目；真实来源的加密 Key 密文被保留，未读取或记录明文。后续验证结束后恢复该来源为“当前使用”，全局思考强度恢复为“关闭思考”。
+2. 验证前备份原有关键词列表（20 项）且当前无旧分析结果；完成 Mock 分析/清除测试后，通过界面重新保存该备份恢复原 20 项关键词；临时来源全部删除，临时分析结果已清除。
+3. 重新加载页面后确认：仅保留 1 个真实来源条目且为当前使用、思考强度为 `off`（显示“关闭思考”）、无分析结果、关键词列表为原 20 项。
+
+## 3. 主题与跟随系统
+
+在真实首页（系统 `prefers-color-scheme: dark` 为 true）：
+
+- 默认主题 `system`：host 与 `document.documentElement` 的 `data-bb-theme` 均为 `dark`，面板背景计算值为 `rgb(23, 26, 33)`；主题提示显示“跟随系统（当前系统为深色）”。
+- 切换 `light`：两者均为 `light`，面板背景为 `rgb(255, 255, 255)`；切换 `dark`：两者均为 `dark`，背景 `rgb(23, 26, 33)`。
+- 测试完成后恢复为 `system`，状态重新为 `dark`（与系统一致）。
+- 保存浅色/深色截图检查了外观：设置卡、来源条目、输入框、文字与按钮在两种主题下均清晰可读。
+
+## 4. 多来源、测试模型与全局思考强度（真实 GM_xmlhttpRequest + 本地 Mock 服务）
+
+使用仅监听 `127.0.0.1:8787` 的临时 Mock LLM 服务，通过 ScriptCat 的 `GM_xmlhttpRequest` 发起真实请求，未连接任何外部推理服务：
+
+1. **新增来源未保存时测试**：填写“OpenAI 模拟”（`openai-chat`，`http://127.0.0.1:8787/v1`，`mock-chat`，临时 Key），点击“测试模型”。
+   - UI 返回“测试成功：127.0.0.1:8787 · mock-chat · 555 ms（协议：OpenAI Chat，思考：关闭，最少输出 token）”。
+   - Mock 服务记录：路径 `/v1/chat/completions`、`isTest=true`、`maxTokens=1`、`reasoningEffort="none"`。
+   - 测试后表单仍可保存，且此前草稿未写回存储；保存后来源列表出现该条目并成为当前使用。
+2. **Anthropic 来源**：新增“Claude 模拟”（`anthropic-messages`，`http://127.0.0.1:8787`，`mock-claude`，临时 Key）并点击测试。
+   - UI 返回“测试成功：127.0.0.1:8787 · mock-claude · 39 ms（协议：Claude Messages，思考：关闭，最少输出 token）”。
+   - Mock 服务记录：路径 `/v1/messages`、`isTest=true`、`maxTokens=1`、`thinkingType="disabled"`、无 `output_config`。
+   - 保存后来源列表共 3 条（真实来源 + 2 个临时 Mock 来源），当前使用切换为 Claude 模拟。
+3. **思考强度独立**：将全局“思考强度”从 `off`（关闭思考）改为 `high`，界面提示“思考强度已更新：高”；来源列表仍为 3 条，当前来源仍为 Claude 模拟，各来源内容未变。
+4. **AI 分析**：用 Claude 模拟来源分析首页 27 个样片：
+   - 确认窗显示目标 host、LLM 来源名、Anthropic Messages、`mock-claude`、思考强度“高”。
+   - Mock 服务记录：路径 `/v1/messages`、`isTest=false`、`maxTokens=8192`、`outputEffort="high"`。
+   - 结果头部显示“来源：Claude 模拟”；模型 3 个关键词与来源证据正常显示；3 个候选（2 个 AI 推荐 + 1 个由已保存关键词本地命中的候选）渲染正常。
+5. **清理测试数据**：删除 2 个临时 Mock 来源（各经过确认窗），恢复真实来源为当前使用；全局思考强度恢复为 `off`。
+
+说明：OpenAI Responses 协议的测试请求体/最小 token 限制由自动化测试覆盖；真实浏览器内通过 `GM_xmlhttpRequest` 验证了 OpenAI Chat 与 Anthropic Messages 两条路径。
+
+## 5. 候选主页链接与清除分析结果
+
+- 候选列表中 3 个候选的链接属性均为：`href="https://space.bilibili.com/<UID>"`、`target="_blank"`、`rel="noopener noreferrer"`，文本包含 ↗ 提示；候选名称使用链接元素并与复选框分离。
+- 点击“清除分析结果”先出现确认窗：“清除当前分析结果？”；取消后结果仍保留；确认后结果区回到“尚未运行 AI 分析”，关键词列表保持不变（当时 23 项）。随后按备份恢复原 20 项关键词。
+- “清除分析结果”按钮只在有分析结果时存在；清空后按钮消失。
+
+## 6. 悬浮按钮拖动、透明与吸边
+
+在真实首页通过 DOM `PointerEvent` 序列测试 `createFabController`（并非真实鼠标手势，但触发同一事件监听、坐标计算、吸附与存储逻辑）：
+
+- 初始/空闲状态含 `bb-fab--idle`；`pointerenter` 后 `bb-fab--idle` 被移除（交互时透明规则解除）。
+- 在按钮上 `pointerdown` → `pointermove`（横跨屏幕）→ `pointerup` 后：
+  - 按钮吸附到最近的右边缘：`style="inset: 384px 0px auto auto;"`，`class` 为 `bb-fab bb-fab--docked-right bb-fab--idle`；
+  - 释放后紧随的 `click()` 被抑制，面板保持隐藏（未误触打开）。
+- 刷新页面后：仍为右侧吸附、`top=384px`、`bb-fab--idle`，即位置已被记住。
+- 再次拖动到右侧靠下 `top=848px`，刷新页面后仍保持 `right:0; top:848px`；窗口尺寸变化时 `resize` 监听会重新夹取至可视区域。
+- 使用临时禁用过渡的计算样式检查确认：非 idle 时 `opacity` 为 `1`，idle 时为 `0.22`（主题模块 `ui-prefs` 的单元测试与 `styles.js` 规则一致）。
+
+## 7. 遗留与未做
+
+- 没有调用用户真实来源对应的外部 LLM；验证结束已恢复真实来源为当前使用且未修改其配置/密文。由于真实模型对显式 `reasoning_effort: "none"`、`thinking: disabled` 的支持未知，用户可先用“测试模型”确认所选模型/代理是否接受关闭思考参数。
+- 没有使用真实鼠标操作候选主页链接（后台标签页中脚本 `.click()` 不属于用户手势，浏览器不打开新标签页是预期行为）；已严格验证 `target="_blank"`、`rel` 与安全 URL 属性。用户实际点击时由浏览器打开新标签页。
+- 没有执行批量拉黑或注销账号清理；清理扫描状态保持不变，未新增任何 B 站写操作。

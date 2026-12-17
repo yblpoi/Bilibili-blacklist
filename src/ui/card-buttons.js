@@ -44,6 +44,24 @@ const ROW_STYLE = String.raw`
   background: #f3f5f8 !important;
   color: #667085 !important;
 }
+html[data-bb-theme="dark"] .bb-row-block {
+  border-color: #75465c !important;
+  background: #3a2330 !important;
+  color: #ffadc5 !important;
+}
+html[data-bb-theme="dark"] .bb-row-block:hover {
+  border-color: #b86b89 !important;
+  background: #4a2a3a !important;
+  color: #ffd0de !important;
+}
+html[data-bb-theme="dark"] .bb-row-block[data-bb-blocked="1"] {
+  border-color: #4b5668 !important;
+  background: #2b323f !important;
+  color: #a5afbf !important;
+}
+html[data-bb-theme="dark"] .bb-row-block:focus-visible {
+  outline-color: rgba(100, 213, 255, .72) !important;
+}
 `;
 
 function injectRowStyle(doc) {

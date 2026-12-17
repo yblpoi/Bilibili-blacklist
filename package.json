@@ -1,6 +1,6 @@
 {
   "name": "bilibili-blacklist-userscript",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Bilibili UP 主拉黑、AI 类别分析与已注销黑名单清理的 ScriptCat 用户脚本",

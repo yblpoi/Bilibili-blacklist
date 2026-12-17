@@ -2,8 +2,9 @@ import { VaultError } from './vault.js';
 
 /**
  * Trusted request dispatcher shared by the www page and hidden vault frame.
- * It never exposes a "read raw key" action. LLM calls must use settings from
- * GM storage so a parent message cannot redirect the API key to another host.
+ * It never exposes a "read raw key" action. LLM analysis always uses the
+ * active saved source from GM storage. Model testing may use a draft config
+ * only through the token-authenticated parent channel.
  */
 export function createVaultService(deps = {}) {
   const vault = deps.vault;
@@ -46,6 +47,30 @@ export function createVaultService(deps = {}) {
       }
       return llmService.analyze(payload, hooks);
     }
+    if (action === 'llm.state') {
+      if (!llmService) throw new VaultError('LLM_UNAVAILABLE', 'LLM 服务尚未配置。');
+      return llmService.getState();
+    }
+    if (action === 'llm.saveSource') {
+      if (!llmService) throw new VaultError('LLM_UNAVAILABLE', 'LLM 服务尚未配置。');
+      return llmService.saveSource(payload);
+    }
+    if (action === 'llm.deleteSource') {
+      if (!llmService) throw new VaultError('LLM_UNAVAILABLE', 'LLM 服务尚未配置。');
+      return llmService.deleteSource(payload);
+    }
+    if (action === 'llm.setActive') {
+      if (!llmService) throw new VaultError('LLM_UNAVAILABLE', 'LLM 服务尚未配置。');
+      return llmService.setActive(payload);
+    }
+    if (action === 'llm.setEffort') {
+      if (!llmService) throw new VaultError('LLM_UNAVAILABLE', 'LLM 服务尚未配置。');
+      return llmService.setEffort(payload);
+    }
+    if (action === 'llm.test') {
+      if (!llmService) throw new VaultError('LLM_UNAVAILABLE', 'LLM 服务尚未配置。');
+      return llmService.testSource(payload, hooks);
+    }
     throw new VaultError('UNKNOWN_ACTION', '不支持的操作。');
   }
 
@@ -77,4 +102,3 @@ export function createSecureService(options = {}) {
 
   return { call };
 }
-

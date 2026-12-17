@@ -8,7 +8,6 @@ import {
 } from '../core/constants.js';
 import {
   endpointPreview,
-  loadSettings,
 } from '../core/settings.js';
 import {
   collectPageVideos,
@@ -60,9 +59,10 @@ function formatRecordMeta(record) {
   const effort = EFFORT_LEVELS.find((item) => item.value === record.effort)?.label;
   const parts = [
     formatDate(record.created_at),
+    record.source_name ? `来源：${record.source_name}` : null,
     protocol,
     record.model || '未记录模型',
-  ];
+  ].filter(Boolean);
   if (effort) parts.push(`思考：${effort}`);
   parts.push(`${record.sample_count ?? '?'} 个样片`);
   if (record.spec_version) parts.push(`Skill v${record.spec_version}`);
@@ -445,6 +445,33 @@ export function createAiView(options) {
     openBatchForJob(job, { resume: false });
   }
 
+  function clearAnalysisResult() {
+    if (!storage.get(STORAGE_KEYS.LAST_ANALYSIS, null)) return;
+    const cancelBtn = button('取消', { kind: 'ghost', autofocus: true });
+    const confirmBtn = button('清除分析结果', { kind: 'danger' });
+    const modal = modals.open({
+      title: '清除当前分析结果？',
+      content: [
+        h('p', { text: '将删除当前的特征摘要、标题特征与候选 UP 主列表。关键词列表、LLM 来源、思考强度与未完成批量队列会保留。' }),
+        h('p', { class: 'bb-hint', text: '该操作只清除本机脚本保存的分析结果，不会改动 B 站黑名单，也不会撤销已经完成的拉黑。' }),
+      ],
+      buttons: [cancelBtn, confirmBtn],
+    });
+    cancelBtn.addEventListener('click', () => modal.close());
+    confirmBtn.addEventListener('click', () => {
+      confirmBtn.disabled = true;
+      cancelBtn.disabled = true;
+      confirmBtn.textContent = '正在清除…';
+      storage.remove(STORAGE_KEYS.LAST_ANALYSIS);
+      lastAnalysis = null;
+      selectedCandidateUids.clear();
+      modal.close();
+      renderPendingBanner();
+      renderResults();
+      toast.show('已清除分析结果；关键词列表已保留', { type: 'info' });
+    });
+  }
+
   function renderResults() {
     lastAnalysis = storage.get(STORAGE_KEYS.LAST_ANALYSIS, null);
     candidateControls = null;
@@ -478,10 +505,21 @@ export function createAiView(options) {
       warningParts.push(`已过滤 ${warnings.dropped_keywords} 个无效或过泛关键词`);
     }
 
+    const clearResultBtn = button('清除分析结果', {
+      kind: 'ghost',
+      className: 'bb-btn--small',
+    });
+    clearResultBtn.addEventListener('click', clearAnalysisResult);
+
     const summaryCard = h(
       'div',
       { class: 'bb-card' },
-      h('h3', { class: 'bb-section-title' }, '分析结果'),
+      h(
+        'div',
+        { class: 'bb-row bb-row--between' },
+        h('h3', { class: 'bb-section-title', style: { marginBottom: '0' } }, '分析结果'),
+        clearResultBtn,
+      ),
       meta,
       h('p', { style: { marginTop: '8px', marginBottom: '4px' }, text: record.summary || '' }),
       h('h4', { class: 'bb-label', style: { marginTop: '10px' } }, '标题特征'),
@@ -590,8 +628,9 @@ export function createAiView(options) {
             })
             .join('； ');
           const moreEvidence = evidence.length > 2 ? `；等 ${evidence.length} 条证据` : '';
-          return h(
-            'label',
+          const profileHref = `https://space.bilibili.com/${uid}`;
+          const row = h(
+            'div',
             { class: `bb-list-row${blocked ? ' bb-list-row--blocked' : ''}` },
             checkbox,
             h(
@@ -600,7 +639,18 @@ export function createAiView(options) {
               h(
                 'div',
                 { class: 'bb-candidate-head' },
-                h('strong', { text: candidate.name }),
+                h(
+                  'a',
+                  {
+                    class: 'bb-candidate-link',
+                    href: profileHref,
+                    target: '_blank',
+                    rel: 'noopener noreferrer',
+                    title: `在新标签页打开「${candidate.name}」的 B 站主页`,
+                  },
+                  candidate.name,
+                  h('span', { class: 'bb-candidate-link__icon', 'aria-hidden': 'true' }, '↗'),
+                ),
                 h('span', { class: 'bb-muted', text: `UID ${uid}` }),
                 sources.includes('ai') ? h('span', { class: 'bb-badge bb-badge--ai', text: 'AI 推荐' }) : null,
                 sources.includes('keyword') ? h('span', { class: 'bb-badge bb-badge--keyword', text: '关键词命中' }) : null,
@@ -613,6 +663,14 @@ export function createAiView(options) {
                 : null,
             ),
           );
+          // Clicking the text area toggles selection, but clicking the profile
+          // link opens the UP's homepage in a new tab without selecting.
+          row.addEventListener('click', (event) => {
+            if (blocked) return;
+            if (event.target.closest('a, button, input')) return;
+            checkbox.click();
+          });
+          return row;
         }),
       ),
       h(
@@ -627,7 +685,7 @@ export function createAiView(options) {
 
   function openAnalysisConfirm({ description, selectedSamples, settings, endpoint, host }) {
     const protocolLabel = PROTOCOL_META[settings.protocol]?.label || settings.protocol;
-    const effortLabel = EFFORT_LEVELS.find((item) => item.value === settings.effort)?.label || '不指定';
+    const effortLabel = EFFORT_LEVELS.find((item) => item.value === settings.effort)?.label || '关闭思考';
     const payloadSamples = selectedSamples.map((video) => ({
       uid: video.uid,
       title: video.title,
@@ -660,6 +718,8 @@ export function createAiView(options) {
         { class: 'bb-kv' },
         h('dt', null, '目标 host'),
         h('dd', null, host || endpoint),
+        settings.sourceName ? h('dt', null, 'LLM 来源') : null,
+        settings.sourceName ? h('dd', null, settings.sourceName) : null,
         h('dt', null, '协议'),
         h('dd', null, protocolLabel),
         h('dt', null, '模型'),
@@ -787,41 +847,48 @@ export function createAiView(options) {
       showError(`样片数量超过 ${MAX_PAGE_SAMPLES} 个上限，请减少手动选择。`);
       return;
     }
-    const loaded = loadSettings(storage);
-    if (!loaded.valid) {
-      const detail = loaded.errors?.length ? `：${loaded.errors.join('；')}` : '';
-      showError(`请先在“模型设置”中保存有效的模型配置${detail}`);
+    analysisFlowActive = true;
+    renderSamples();
+    let llmState;
+    try {
+      llmState = await service.call('llm.state');
+    } catch (error) {
+      analysisFlowActive = false;
+      renderSamples();
+      showError(`无法读取模型设置：${errorText(error)}`);
       return;
     }
-    const settings = loaded.settings;
+    const activeSource =
+      (llmState?.sources || []).find((source) => source.id === llmState.activeId) ||
+      (llmState?.sources || [])[0] ||
+      null;
+    if (!activeSource) {
+      analysisFlowActive = false;
+      renderSamples();
+      showError('尚未配置 LLM 来源，请先到“模型设置”添加来源并设为当前使用。');
+      return;
+    }
+    if (!activeSource.hasKey) {
+      analysisFlowActive = false;
+      renderSamples();
+      showError('当前 LLM 来源缺少 API Key，请到“模型设置”重新保存该来源。');
+      return;
+    }
+    const settings = {
+      protocol: activeSource.protocol,
+      baseUrl: activeSource.baseUrl,
+      model: activeSource.model,
+      effort: llmState.effort || 'off',
+      sourceName: activeSource.name,
+    };
     const endpoint = endpointPreview(settings.protocol, settings.baseUrl);
     let host = '';
     try {
       host = new URL(endpoint).host;
     } catch {
-      showError('模型设置中的请求地址无效，请到“模型设置”重新保存。');
-      return;
-    }
-    analysisFlowActive = true;
-    renderSamples();
-    let vaultStatus;
-    try {
-      vaultStatus = await service.call('vault.status');
-    } catch (error) {
       analysisFlowActive = false;
       renderSamples();
-      showError(`无法访问安全存储：${errorText(error)}`);
-      return;
-    }
-    if (vaultStatus?.status !== 'ready') {
-      analysisFlowActive = false;
-      renderSamples();
-      const messages = {
-        empty: '尚未保存 API Key，请先到“模型设置”加密保存。',
-        'missing-device-key': '本机设备密钥已失效，请到“模型设置”重新保存 API Key。',
-        corrupt: '已保存的 API Key 密文异常，请到“模型设置”重新保存。',
-      };
-      showError(messages[vaultStatus?.status] || '安全存储不可用，请刷新页面后重试。');
+      showError('模型设置中的请求地址无效，请到“模型设置”重新保存来源。');
       return;
     }
     openAnalysisConfirm({

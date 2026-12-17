@@ -1,10 +1,13 @@
 export const APP_NAME = 'Bilibili 黑名单工具';
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 export const ANALYSIS_SPEC_VERSION = '1.0.0';
 
 export const STORAGE_KEYS = Object.freeze({
+  // Legacy v1 single-source settings/vault, kept only for one-time migration.
   SETTINGS: 'bb:v1:settings',
   VAULT: 'bb:v1:vault',
+  LLM_CONFIG: 'bb:v2:llm-config',
+  UI_PREFS: 'bb:v2:ui-prefs',
   KEYWORDS: 'bb:v1:keywords',
   LAST_ANALYSIS: 'bb:v1:last-analysis',
   KNOWN_BLOCKED: 'bb:v1:known-blocked',
@@ -42,13 +45,16 @@ export const PROTOCOL_META = Object.freeze({
 });
 
 export const EFFORT_LEVELS = Object.freeze([
-  { value: 'off', label: '不指定' },
+  { value: 'off', label: '关闭思考' },
   { value: 'low', label: '低' },
   { value: 'medium', label: '中' },
   { value: 'high', label: '高' },
 ]);
 
 export const EFFORT_VALUES = Object.freeze(EFFORT_LEVELS.map((item) => item.value));
+export const MAX_LLM_SOURCES = 20;
+export const MAX_SOURCE_NAME_LENGTH = 40;
+export const LLM_TEST_TIMEOUT_MS = 60_000;
 
 export const API_DELAY_MIN_MS = 500;
 export const API_DELAY_MAX_MS = 4000;
@@ -87,13 +93,3 @@ export const SUPPORTED_PARENT_ORIGINS = Object.freeze([
 ]);
 
 export const CANCELLED_ACCOUNT_NAME = '账号已注销';
-
-export function defaultSettings() {
-  return {
-    version: 1,
-    protocol: 'openai-chat',
-    baseUrl: PROTOCOL_META['openai-chat'].defaultBaseUrl,
-    model: '',
-    effort: 'off',
-  };
-}
